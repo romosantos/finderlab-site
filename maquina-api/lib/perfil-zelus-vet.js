@@ -111,14 +111,22 @@ function contextoWhatsApp() {
 }
 
 // Instrução para o modelo escrever o lembrete de quem respondeu e parou de responder.
-function pedidoFollowup(nome) {
+// Cumprimento do lembrete. O nome do perfil do WhatsApp de uma clínica quase sempre é o nome da clínica
+// ("GA Medicina Veterinária", "Clio Pet Guarulhos"), não o de quem conversa: o primeiro nome dele virava
+// "Oi, Ga" ou "Oi, Vet". O modelo usa o nome de quem conversa só quando a própria pessoa disse ou assinou.
+function pedidoFollowup({ perfil = '', empresa = '' } = {}) {
+  const clinica = nomeClinica(String(empresa || '').replace(/\s*\(.*$/, '').replace(/\s+(ltda|me|eireli|s\/?a)\.?(?=\s|$|\s*-)/gi, ''));
+  const p = String(perfil || '').replace(/\s+/g, ' ').trim().slice(0, 80);
   return [
     '[INSTRUÇÃO INTERNA, não é mensagem da pessoa] A clínica parou de responder há algumas horas. Escreva UMA mensagem curta de WhatsApp para retomar a conversa.',
-    nome ? `A pessoa se chama ${nome}: comece com "Oi, ${nome},".` : 'Comece com "Oi,".',
+    'Cumprimento: se nesta conversa a pessoa disse o próprio nome ou assinou (por exemplo "Dra Tabatha aqui", "*Francini*", "Paolla - Assistente"), comece com "Oi, <nome>," usando o nome como ela escreveu, com Dra. ou Dr. quando ela usou.',
+    p ? `O nome do perfil do WhatsApp é "${p}": use só se for claramente o nome de uma pessoa (nome e sobrenome de gente); nome de clínica, de empresa ou com palavras como vet, pet, clínica, hospital, centro, medicina, patas nunca é nome de pessoa.` : '',
+    clinica ? `Sem nome de pessoa, comece com "Oi, pessoal da ${clinica},". Nunca use só uma parte do nome da clínica como se fosse o nome de alguém.` : 'Sem nome de pessoa, comece com "Oi,".',
     'Retome o ponto exato em que a conversa parou (a dúvida, o horário da demonstração, o teste grátis) e ofereça um próximo passo simples. Não repita o que já foi dito.',
     'Se ela ainda não recebeu o link do teste grátis e mostrou interesse, pode mandar https://app.zelusvet.com.br/assinar. Pode lembrar que o Vet Friday vale até 31/12 só se o preço já apareceu na conversa.',
     'Nada de "passando só para lembrar" nem cobrança. No máximo 3 linhas, no máximo uma pergunta, sem emoji, sem travessão, sem lista, sem markdown. Responda só com o texto da mensagem.',
-  ].join(' ');
+    'Se no histórico a clínica nunca escreveu de verdade (só atendimento automático), responda exatamente SEM_RESPOSTA.',
+  ].filter(Boolean).join(' ');
 }
 
 const MOTIVOS_VET = ['quer_demonstracao', 'quer_testar', 'quer_contratar', 'falar_com_rodrigo', 'decisor', 'outro'];
