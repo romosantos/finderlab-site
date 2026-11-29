@@ -4160,12 +4160,12 @@ const alertaRodrigo = require('./lib/alerta-rodrigo').init({
 
 // ---------- WhatsApp: follow-up de quem respondeu e ficou sem resposta (lib/whatsapp-followup.js) ----------
 // O lembrete é escrito pelo modelo a partir da conversa (retoma o assunto dela; link só se ela mostrou interesse).
-async function gerarFollowupWhatsApp({ phone, nome }) {
+async function gerarFollowupWhatsApp({ phone, nome, nomeCompleto, empresa }) {
   if (!anthropic || !chatReady) return '';
   let history = await loadWhatsAppHistory(phone);
   if (perfilVet) { const ini = perfilVet.inicioDaConversaVet(history); if (ini > 0) history = history.slice(ini); }
   if (!history.length) return '';
-  const pedido = perfilVet ? perfilVet.pedidoFollowup(nome) : require('./lib/whatsapp-followup').pedidoFollowup(nome);
+  const pedido = perfilVet ? perfilVet.pedidoFollowup({ perfil: nomeCompleto, empresa }) : require('./lib/whatsapp-followup').pedidoFollowup(nome);
   const messages = [...history, { role: 'user', content: pedido }];
   const resp = await anthropic.messages.create({
     model: ANTHROPIC_MODEL, max_tokens: 600, output_config: { effort: ANTHROPIC_EFFORT },
@@ -4175,7 +4175,17 @@ async function gerarFollowupWhatsApp({ phone, nome }) {
     messages,
   });
   const texto = stripMarkdown(stripInternalReasoning((resp.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('').trim()));
-  return texto.length >= 10 && texto.length <= 700 ? texto : '';
+  return lembreteValido(texto) ? texto : '';
+}
+
+// Lembrete que pode sair: tamanho de mensagem de verdade, sem bastidor (SEM_RESPOSTA, "atendimento automático")
+// e terminado como frase. Em 27/11 saiu só "Oi, aqui é o Drigo," para uma clínica que nunca escreveu.
+function lembreteValido(texto) {
+  const t = String(texto || '').trim();
+  if (t.length < 40 || t.length > 700) return false;
+  if (naoEnviar(t)) return false;
+  if (/[,:;\-]$/.test(t)) return false;
+  return true;
 }
 
 const whatsappFollowup = require('./lib/whatsapp-followup').init({

@@ -76,7 +76,8 @@ function init(deps) {
          WHERE chave IS NOT NULL AND direction = 'in' ORDER BY chave, created_at DESC
        )
        SELECT ult.chave, ult.phone, ult_in.body AS ultima_dela, ult_in.profile_name,
-              (SELECT c.nome FROM crm_contatos c WHERE ${crmChaveSql('c.whats')} = ult.chave ORDER BY c.id LIMIT 1) AS nome
+              (SELECT c.nome FROM crm_contatos c WHERE ${crmChaveSql('c.whats')} = ult.chave ORDER BY c.id LIMIT 1) AS nome,
+              (SELECT c.empresa FROM crm_contatos c WHERE ${crmChaveSql('c.whats')} = ult.chave ORDER BY c.id LIMIT 1) AS empresa
        FROM ult JOIN ult_in USING (chave)
        WHERE ult.direction = 'out'
          AND ult_in.created_at BETWEEN now() - interval '23 hours 30 minutes' AND now() - interval '14 hours'
@@ -110,7 +111,9 @@ function init(deps) {
         // um lembrete genérico de "garanta sua vaga" para quem só pediu ajuda faz mais mal do que bem.
         let texto = '';
         if (deps.gerarTexto) {
-          try { texto = String((await deps.gerarTexto({ phone: c.phone, nome: primeiroNome(c.nome || c.profile_name) })) || '').trim(); }
+          // nomeCompleto e empresa: no Zelus Vet o "nome" costuma ser o nome comercial da clínica no WhatsApp, e o
+          // primeiro nome viraria "Oi, Ga" ou "Oi, Vet". Quem escreve decide se é nome de gente.
+          try { texto = String((await deps.gerarTexto({ phone: c.phone, nome: primeiroNome(c.nome || c.profile_name), nomeCompleto: c.nome || c.profile_name || '', empresa: c.empresa || '' })) || '').trim(); }
           catch (err) { console.error('whatsapp-followup: falha ao escrever o lembrete', err && err.message ? err.message : err); }
         } else {
           texto = textoFollowup(c.nome || c.profile_name);
