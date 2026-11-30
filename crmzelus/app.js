@@ -85,6 +85,7 @@
     usuario: null,
     leads: [],
     aba: 'contatos',
+    retPor: '',
     filtro: { q: '', status: '', prio: '', regiao: '', local: '', celular: false, drigo: '' },
     limite: 100,
     aberto: null,
@@ -410,21 +411,40 @@
       .catch(function (err) { c.innerHTML = '<div class="carregando">' + esc(err.message) + '</div>'; });
   }
 
+  // Retornos separados por quem fez o último contato (Drigo, Tatiana, Rodrigo…):
+  // contato_por vem da API. Uma aba por pessoa, mais "Todos".
   function retornos() {
     var h = hoje();
     var em7 = new Date(Date.now() - 3 * 3600000 + 7 * 86400000).toISOString().slice(0, 10);
-    var ativos = st.leads.filter(function (l) { return l.proximo_em && l.status !== 'fechou' && l.status !== 'sem_interesse' && l.status !== 'descartado'; })
+    var ativos = st.leads.filter(function (l) { return l.proximo_em && l.proximo_em <= em7 && l.status !== 'fechou' && l.status !== 'sem_interesse' && l.status !== 'descartado'; })
       .sort(function (a, b) { return a.proximo_em < b.proximo_em ? -1 : 1; });
+    var quem = function (l) { return l.contato_por || 'Sem registro'; };
+    var cont = {};
+    ativos.forEach(function (l) { var q = quem(l); cont[q] = cont[q] || { total: 0, pend: 0 }; cont[q].total++; if (l.proximo_em <= h) cont[q].pend++; });
+    var pessoas = Object.keys(cont).sort(function (a, b) {
+      var pa = a === 'Drigo' ? 0 : a === 'Sem registro' ? 2 : 1, pb = b === 'Drigo' ? 0 : b === 'Sem registro' ? 2 : 1;
+      return pa - pb || a.localeCompare(b, 'pt-BR');
+    });
+    if (st.retPor && !cont[st.retPor]) st.retPor = '';
+    var lista = st.retPor ? ativos.filter(function (l) { return quem(l) === st.retPor; }) : ativos;
+    var pendTodos = ativos.filter(function (l) { return l.proximo_em <= h; }).length;
+    var aba = function (val, rot, n, pend) {
+      return '<button type="button" data-por="' + esc(val) + '" class="' + (st.retPor === val ? 'on' : '') + (val === 'Drigo' ? ' drigo' : '') + '">' + esc(rot) +
+        ' <span class="n">' + n + '</span>' + (pend ? '<span class="pend" title="Atrasados ou para hoje">' + pend + '</span>' : '') + '</button>';
+    };
     var grupos = [
-      ['Atrasados', ativos.filter(function (l) { return l.proximo_em < h; })],
-      ['Hoje', ativos.filter(function (l) { return l.proximo_em === h; })],
-      ['Próximos 7 dias', ativos.filter(function (l) { return l.proximo_em > h && l.proximo_em <= em7; })],
+      ['Atrasados', lista.filter(function (l) { return l.proximo_em < h; })],
+      ['Hoje', lista.filter(function (l) { return l.proximo_em === h; })],
+      ['Próximos 7 dias', lista.filter(function (l) { return l.proximo_em > h; })],
     ];
     var c = document.getElementById('conteudo');
-    c.innerHTML = grupos.map(function (g) {
-      return '<h3 style="margin:18px 0 8px;color:var(--ink)">' + g[0] + ' <span class="sub">(' + g[1].length + ')</span></h3>' +
-        '<div class="lista">' + (g[1].length ? g[1].map(linhaHtml).join('') : '<div class="vazio">Nada aqui.</div>') + '</div>';
-    }).join('');
+    c.innerHTML = '<div class="ret-por">' + aba('', 'Todos', ativos.length, pendTodos) +
+      pessoas.map(function (p) { return aba(p, p, cont[p].total, cont[p].pend); }).join('') + '</div>' +
+      grupos.map(function (g) {
+        return '<h3 style="margin:18px 0 8px;color:var(--ink)">' + g[0] + ' <span class="sub">(' + g[1].length + ')</span></h3>' +
+          '<div class="lista">' + (g[1].length ? g[1].map(linhaHtml).join('') : '<div class="vazio">Nada aqui.</div>') + '</div>';
+      }).join('');
+    c.querySelectorAll('[data-por]').forEach(function (b) { b.onclick = function () { st.retPor = b.dataset.por; retornos(); }; });
     ligarLinhas(c);
   }
 
