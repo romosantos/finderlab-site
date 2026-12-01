@@ -4,7 +4,7 @@
 // Roda ao lado do disparo das aberturas (lib/crm-disparo.js), com fila, limite diário e travas próprias:
 //   - só clínicas da lista (origem "Clínicas Vet SP") com a abertura ENTREGUE há pelo menos N dias (padrão 4);
 //   - fora quem conversou com o Drigo, recusou, pediu PARAR, se interessou ou já recebeu o follow-up;
-//   - mesmo horário do disparo (crm_disparo_config.hora_ini/hora_fim) e mesmo ritmo (lote e pausas);
+//   - horário e ritmo próprios (crm_followup_config: das 9h30 às 19h, 20 a 35 s entre envios, lotes de 20 com 3 min);
 //   - pausa sozinho com 3 falhas reais de entrega no dia, com 10% de PARAR entre os follow-ups do dia
 //     ou se a nota de qualidade do número na Meta deixar de ser alta.
 // Liga e desliga em crm_followup_config.ativo (começa desligado).
@@ -16,8 +16,9 @@ const ERROS_LIMITE_META = ['Twilio 63032', 'Twilio 63049'];
 
 function agoraBrasilia(d = new Date()) {
   const p = {};
-  for (const x of new Intl.DateTimeFormat('en-CA', { timeZone: FUSO, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hour12: false }).formatToParts(d)) p[x.type] = x.value;
-  return { dia: `${p.year}-${p.month}-${p.day}`, hora: Number(p.hour) % 24 };
+  for (const x of new Intl.DateTimeFormat('en-CA', { timeZone: FUSO, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(d)) p[x.type] = x.value;
+  const hora = Number(p.hour) % 24;
+  return { dia: `${p.year}-${p.month}-${p.day}`, hora, minutos: hora * 60 + Number(p.minute) };
 }
 
 // Quem pode receber o follow-up hoje, na ordem em que recebeu a abertura (a ordem do ranking).
@@ -72,6 +73,13 @@ function init(app, deps) {
         status_final  TEXT NOT NULL DEFAULT '',
         erro          TEXT NOT NULL DEFAULT ''
       );
+      -- Horário e ritmo próprios (01/12): começa às 9h30, antes das aberturas, e anda mais rápido.
+      ALTER TABLE crm_followup_config ADD COLUMN IF NOT EXISTS inicio_min INT NOT NULL DEFAULT 570;
+      ALTER TABLE crm_followup_config ADD COLUMN IF NOT EXISTS fim_min INT NOT NULL DEFAULT 1140;
+      ALTER TABLE crm_followup_config ADD COLUMN IF NOT EXISTS pausa_min_s INT NOT NULL DEFAULT 20;
+      ALTER TABLE crm_followup_config ADD COLUMN IF NOT EXISTS pausa_max_s INT NOT NULL DEFAULT 35;
+      ALTER TABLE crm_followup_config ADD COLUMN IF NOT EXISTS lote INT NOT NULL DEFAULT 20;
+      ALTER TABLE crm_followup_config ADD COLUMN IF NOT EXISTS pausa_lote_min INT NOT NULL DEFAULT 3;
       CREATE UNIQUE INDEX IF NOT EXISTS crm_followups_contato_uidx ON crm_followups (contato_id);
       CREATE INDEX IF NOT EXISTS crm_followups_dia_idx ON crm_followups (dia, status);
     `);
@@ -158,10 +166,11 @@ function init(app, deps) {
   async function passo() {
     const cfg = (await pool.query('SELECT * FROM crm_followup_config WHERE id=1')).rows[0];
     if (!cfg || !cfg.ativo) return;
-    const ritmo = (await pool.query('SELECT * FROM crm_disparo_config WHERE id=1')).rows[0];
-    if (!ritmo) return;
-    const { dia, hora } = relogio();
-    if (hora < ritmo.hora_ini || hora >= ritmo.hora_fim) return;
+    // Horário e ritmo do próprio follow-up (crm_followup_config), em minutos desde a meia-noite.
+    const ritmo = cfg;
+    const { dia, hora, minutos } = relogio();
+    const agoraMin = minutos == null ? hora * 60 : minutos;
+    if (agoraMin < cfg.inicio_min || agoraMin >= cfg.fim_min) return;
     const hoje = (await pool.query(
       `SELECT count(*)::int AS n, max(enviado_em) AS ultimo FROM crm_followups WHERE dia = $1 AND status IN ('pendente','enviado')`, [dia])).rows[0];
     if (hoje.n >= cfg.limite_dia) return;
