@@ -12,7 +12,8 @@
 const FUSO = 'America/Sao_Paulo';
 const LOCK_ID = 7331003;
 const TEMPLATE_PADRAO = 'HXe414fa85b4eb82046e251534f3972364'; // zelus_vet_fup_v1 (Marketing, pt_BR)
-const ERROS_LIMITE_META = ['Twilio 63032', 'Twilio 63049'];
+// 63024 (01/12): o número da lista não tem WhatsApp. É problema da lista, não do nosso número: também não pausa.
+const ERROS_LIMITE_META = ['Twilio 63032', 'Twilio 63049', 'Twilio 63024'];
 
 function agoraBrasilia(d = new Date()) {
   const p = {};
