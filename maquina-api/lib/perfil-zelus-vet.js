@@ -45,6 +45,15 @@ const TEXTO_CONVITE = [
   'Se não quiser receber, responda PARAR.',
 ].join('\n');
 // Sem botões (pedido do Rodrigo, 26/11): a mensagem é texto puro e quem quiser sair escreve PARAR.
+// Follow-up (lib/crm-followup-vet.js): texto igual ao do template zelus_vet_fup_v1. Também começa com
+// "Oi, pessoal da", então o Drigo trata a conversa a partir dele como a partir da abertura.
+const TEXTO_FOLLOWUP = [
+  'Oi, pessoal da {{1}}! Aqui é o Drigo, do Zelus Vet. Semana passada mandei uma mensagem sobre o sistema em que a IA escreve o prontuário enquanto o veterinário atende.',
+  '',
+  'Quem aí cuida do sistema da clínica? Se fizer sentido, mostro em 15 minutos como funciona com os pacientes de vocês. O Vet Friday, anual por 8 mensalidades, vai até 31/12.',
+  '',
+  'Se não quiser receber, responda PARAR.',
+].join('\n');
 const BOTOES_CONVITE = [];
 // Modelo aprovado na Meta com este texto (o nome muda a cada versão do texto).
 const NOME_MODELO = 'zelus_vet_abertura_clinica_v5';
@@ -178,6 +187,6 @@ const TOOLS = [
 const INSTRUCAO_AVISO_OK = 'Equipe avisada. Agora escreva a resposta completa para a pessoa (o texto que você escreveu antes de chamar a ferramenta não chega a ela). Se for pedido de demonstração e ela ainda não disse um horário: só a frase curta com o link https://cal.com/rodrigomoraes/zelus-vet-apresentacao para ela escolher o horário, e nada depois do link (sem "a equipe vai chamar" e sem pergunta). Se ela já disse o horário: confirme que anotou e que a equipe confirma por aqui; não diga que está marcada. Nos outros casos: responda ao que ela perguntou com o que você sabe da base e termine com uma frase dizendo que a equipe do Zelus Vet vai chamar por aqui, sem prometer prazo e sem citar e-mail.';
 
 module.exports = {
-  PERFIL, ORIGEM_CLINICAS, ULTIMO_DIA_FOLLOWUP, PROMPT, TEXTO_CONVITE, BOTOES_CONVITE, NOME_MODELO, TOOLS, MOTIVOS_VET, INSTRUCAO_AVISO_OK,
+  PERFIL, ORIGEM_CLINICAS, ULTIMO_DIA_FOLLOWUP, PROMPT, TEXTO_CONVITE, TEXTO_FOLLOWUP, BOTOES_CONVITE, NOME_MODELO, TOOLS, MOTIVOS_VET, INSTRUCAO_AVISO_OK,
   nomeClinica, contextoConvite, contextoWhatsApp, pedidoFollowup, inicioDaConversaVet,
 };
