@@ -11,7 +11,8 @@ const FUSO = 'America/Sao_Paulo';
 const LOCK_ID = 7331001;
 // Não entregues por limite da própria Meta para aquela pessoa (63032: número fora das mensagens de marketing;
 // 63049: a Meta escolheu não entregar marketing). Não dizem nada sobre a saúde do nosso número, então não pausam.
-const ERROS_LIMITE_META = ['Twilio 63032', 'Twilio 63049'];
+// 63024 (01/12): o número da lista não tem WhatsApp. É problema da lista, não do nosso número: também não pausa.
+const ERROS_LIMITE_META = ['Twilio 63032', 'Twilio 63049', 'Twilio 63024'];
 const ERROS_LIMITE_META_SQL = ERROS_LIMITE_META.map((e) => `'${e}'`).join(',');
 
 // Texto igual ao do template aprovado: é o que fica gravado na conversa para o Drigo saber o que a pessoa recebeu.
