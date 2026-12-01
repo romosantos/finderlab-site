@@ -3316,7 +3316,10 @@ console.log('WhatsApp do Drigo: perfil ' + (perfilVet ? 'zelus-vet' : 'maquina')
 async function dadosDoConvite(phone, history) {
   try {
     const { rows } = await pool.query(
-      `SELECT c.nome, c.origem, c.empresa, c.observacoes, d.enviado_em FROM crm_contatos c
+      // Perfil Zelus Vet: o follow-up também conta como "mensagem que puxou a conversa" (vale a mais recente).
+      `SELECT c.nome, c.origem, c.empresa, c.observacoes,
+              ${perfilVet ? "GREATEST(d.enviado_em, (SELECT max(f.enviado_em) FROM crm_followups f WHERE f.contato_id = c.id AND f.status = 'enviado'))" : 'd.enviado_em'} AS enviado_em
+       FROM crm_contatos c
        JOIN crm_disparos d ON d.contato_id = c.id
        WHERE ${crmChaveSql('c.whats')} = ${crmChaveSql('$1::text')}
        ORDER BY d.id DESC LIMIT 1`,
@@ -4153,6 +4156,26 @@ const crmDisparo = require('./lib/crm-disparo').init(app, {
   avisa: (assunto, texto) => avisaRodrigo(assunto, texto).catch((err) => console.error('crm-disparo: aviso', err.message)),
 });
 
+// Follow-up único das clínicas que receberam a abertura e não conversaram (lib/crm-followup-vet.js).
+// Nota de qualidade do número na Meta, lida na API de remetentes da Twilio.
+async function qualidadeNumeroWhatsApp() {
+  const num = String(TWILIO_WHATSAPP_FROM || '').replace(/\D/g, '');
+  const r = await fetch('https://messaging.twilio.com/v2/Channels/Senders?Channel=whatsapp&PageSize=50', {
+    headers: { Authorization: 'Basic ' + Buffer.from(TWILIO_ACCOUNT_SID + ':' + TWILIO_AUTH_TOKEN).toString('base64') },
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!r.ok) throw new Error('senders ' + r.status);
+  const s = ((await r.json()).senders || []).find((x) => String(x.sender_id || '').replace(/\D/g, '') === num);
+  return (s && s.properties && s.properties.quality_rating) || 'desconhecida';
+}
+const crmFollowupVet = perfilVet ? require('./lib/crm-followup-vet').init(app, {
+  pool, twilioClient, from: TWILIO_WHATSAPP_FROM, saveWhatsAppMessage, toWhatsAppAddress, crmChaveSql, clean, vet: perfilVet,
+  templateSid: process.env.TWILIO_VET_FUP_TEMPLATE_SID || '',
+  qualidade: qualidadeNumeroWhatsApp,
+  aoEnviar: (whats) => crmZelus.registrar(whats, 'enviado', 'Follow-up do Drigo (segunda mensagem, uma vez só).'),
+  avisa: (assunto, texto) => avisaRodrigo(assunto, texto).catch((err) => console.error('crm-followup-vet: aviso', err.message)),
+}) : null;
+
 // ---------- Lead quente: Drigo avisa o Rodrigo (lib/alerta-rodrigo.js) ----------
 const alertaRodrigo = require('./lib/alerta-rodrigo').init({
   pool, clean, avisa: avisaRodrigo, adminUrl: 'https://www.maquina.finderlab.com.br/admin/crm',
@@ -4557,9 +4580,10 @@ app.use((_req, res) => res.status(404).send('Not found'));
 
 migrate()
   .then(() => crmDisparo.migrate())
+  .then(() => (crmFollowupVet ? crmFollowupVet.migrate() : null))
   .then(() => alertaRodrigo.migrate())
   .then(() => whatsappFollowup.migrate())
-  .then(() => { crmDisparo.start(); whatsappFollowup.start(); return app.listen(PORT, () => console.log('maquina-api na porta ' + PORT)); })
+  .then(() => { crmDisparo.start(); if (crmFollowupVet) crmFollowupVet.start(); whatsappFollowup.start(); return app.listen(PORT, () => console.log('maquina-api na porta ' + PORT)); })
   .catch((err) => {
     console.error('Falha ao preparar o banco', err);
     process.exit(1);
