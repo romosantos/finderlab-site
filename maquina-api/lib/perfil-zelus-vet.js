@@ -64,9 +64,17 @@ const SIGLAS = /^(vet|pet|sp|24h|hv|cv|ltda|me|eireli)$/i;
 // Nome da clínica para o cumprimento: sem o sufixo de unidade ou endereço que o Google Maps traz
 // ("Clínica X - Unidade Y", "Clínica X | Banho e Tosa"), em caixa normal quando veio todo em maiúsculas,
 // e curto o bastante para a frase ficar natural. '' se não sobrar nada útil.
+const MAX_NOME = 48;
+// Começo genérico que pode sair do nome longo: tipo do lugar e "24h"/"24 horas".
+const PREFIXO_GENERICO = /^((cl[ií]nica|hospital|centro|consult[óo]rio|espa[çc]o|policl[ií]nica|pronto[- ]atendimento)\s+(m[ée]dico\s+)?(veterin[áa]ri[oa]s?|vet)\b\.?|veterin[áa]ri[oa]|pet\s*shop)(\s*(e|&)\s*(pet\s*shop|banho\s*(e|&)\s*tosa))?(\s+24\s*(h|hs|hrs|horas)\b)?\s*[-:]?\s*/i;
+const CONECTIVOS = /^(de|da|do|das|dos|e|&|por|para|com|em|na|no|a|o|-)$/i;
+
 function nomeClinica(nome) {
   let n = String(nome || '').replace(/\s+/g, ' ').trim();
-  n = n.split(/\s+[-|–—]\s+|\s*\|\s*/)[0].trim();
+  const partes = n.replace(/\s*\(.*$/, (m) => (n.replace(m, '').trim().length >= 3 ? '' : m)).split(/\s+[-|–—]\s+|(?<=\S)-\s+|\s*\|\s*/).map((x) => x.trim()).filter(Boolean);
+  n = partes[0] || '';
+  // "Hospital Veterinário 24h - Patinhas de Assis": a primeira parte é só o tipo do lugar, o nome está depois.
+  if (partes[1] && n.replace(PREFIXO_GENERICO, '').trim().length < 3) n = partes[1];
   n = n.replace(/[.,;:!]+$/, '').trim();
   if (!/\p{L}/u.test(n)) return '';
   if (n === n.toUpperCase()) {
@@ -76,9 +84,17 @@ function nomeClinica(nome) {
       return p.charAt(0).toUpperCase() + p.slice(1);
     }).join(' ');
   }
-  if (n.length > 48) {
-    const corte = n.slice(0, 48);
-    n = corte.slice(0, corte.lastIndexOf(' ') > 20 ? corte.lastIndexOf(' ') : 48).trim();
+  // Nome longo (02/12): primeiro sai o começo genérico ("Clínica Veterinária 24h Apaixonados por Quatro Patas"
+  // vira "Apaixonados por Quatro Patas"); só se ainda passar do limite corta no fim, sem terminar em "de", "por"...
+  if (n.length > MAX_NOME) {
+    const semPrefixo = n.replace(PREFIXO_GENERICO, '').trim();
+    if (semPrefixo.length >= 4 && /\p{L}{3}/u.test(semPrefixo) && !/^(em|de|da|do|a|no|na|para|p[úu]blico)\b/i.test(semPrefixo)) n = semPrefixo.charAt(0).toUpperCase() + semPrefixo.slice(1);
+  }
+  if (n.length > MAX_NOME) {
+    const palavras = n.slice(0, MAX_NOME + 1).split(' ');
+    if (n.charAt(MAX_NOME) !== ' ' && n.length > MAX_NOME) palavras.pop(); // última palavra ficou pela metade
+    while (palavras.length > 1 && CONECTIVOS.test(palavras[palavras.length - 1])) palavras.pop();
+    n = palavras.join(' ').replace(/[,;:&]+$/, '').trim();
   }
   return n.length >= 3 ? n : '';
 }
