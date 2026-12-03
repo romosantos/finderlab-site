@@ -151,6 +151,7 @@ function pedidoFollowup({ perfil = '', empresa = '' } = {}) {
     'Se ela ainda não recebeu o link do teste grátis e mostrou interesse, pode mandar https://app.zelusvet.com.br/assinar. Pode lembrar que o Vet Friday vale até 31/12 só se o preço já apareceu na conversa.',
     'Nada de "passando só para lembrar" nem cobrança. No máximo 3 linhas, no máximo uma pergunta, sem emoji, sem travessão, sem lista, sem markdown. Responda só com o texto da mensagem.',
     'Se no histórico a clínica nunca escreveu de verdade (só atendimento automático), responda exatamente SEM_RESPOSTA.',
+    'Se em algum momento a clínica recusou ("não temos interesse", "agora não", "por enquanto não", "não estamos buscando", "retornamos o contato") ou pediu para parar, responda exatamente SEM_RESPOSTA: depois de um não, não se retoma.',
   ].filter(Boolean).join(' ');
 }
 
