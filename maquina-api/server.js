@@ -3479,13 +3479,27 @@ async function handleWhatsAppInbound({ phone, body, profileName, messageSid, aud
     }
     await saveWhatsAppMessage({ phone, direction: 'in', body, profileName, messageSid });
 
-    // Pedido de sair (PARAR): marca no CRM, confirma e não passa pelo agente.
+    // Quem já pediu para sair ou já recusou não entra em troca de despedidas (03/12, Animal Prime:
+    // "Entendido", "Obrigada", "Encerramos por aqui" viraram 6 mensagens do Drigo depois do PARAR).
+    const statusAntes = await crmStatusDoWhats(phone);
+    const jaSaiu = statusAntes === 'nao_quer_receber';
+    const jaRecusou = jaSaiu || statusAntes === 'sem_interesse';
+
+    // Pedido de sair (PARAR): marca no CRM, confirma uma vez só e não passa pelo agente.
     if (CRM_OPTOUT_RE.test(body)) {
+      if (jaSaiu) { await crmAnotaObservacao(phone, body); return; }
       await crmAtualiza({ whats: phone, status: 'nao_quer_receber', texto: body });
       if (perfilVet) crmZelus.registrar(phone, 'nao_quer_receber', body);
       const adeus = 'Combinado, não envio mais mensagens por aqui. Se mudar de ideia, é só me chamar. Obrigado!';
       await sendWhatsAppFreeform(phone, adeus);
       await saveWhatsAppMessage({ phone, direction: 'out', body: adeus });
+      return;
+    }
+    // Depois de PARAR ou de uma recusa, agradecimento e confirmação ("ok", "obrigada", "entendido") ficam sem
+    // resposta. Se a pessoa voltar com uma pergunta ou um assunto de verdade, o Drigo responde normalmente.
+    if (jaRecusou && despedidaSemAssunto(body)) {
+      console.log('WhatsApp inbound: despedida depois de recusa/PARAR, sem resposta para %s', phone);
+      await crmAnotaObservacao(phone, body);
       return;
     }
     const nomePerfil = nomeDePerfilValido(profileName);
@@ -3894,6 +3908,31 @@ async function crmAnotaObservacao(whats, texto) {
     console.error('crmAnotaObservacao', err && err.message ? err.message : err);
     return false;
   }
+}
+
+// Status do contato no CRM pelo WhatsApp (mesma regra de casamento do crmAtualiza), ou null.
+async function crmStatusDoWhats(whats) {
+  try {
+    const w = crmNormalizaWhats(whats);
+    if (!w) return null;
+    const { rows } = await pool.query(
+      `SELECT status FROM crm_contatos WHERE substr(whats,1,4) = substr($1,1,4) AND right(whats,8) = right($1,8) ORDER BY id LIMIT 1`,
+      [w]
+    );
+    return rows[0] ? rows[0].status : null;
+  } catch (err) {
+    console.error('crmStatusDoWhats', err && err.message ? err.message : err);
+    return null;
+  }
+}
+
+// Mensagem curta de fecho, sem pergunta nem assunto novo: "Entendido.", "Obrigada! 😊", "Combinado, obrigada",
+// "Encerramos por aqui", "ok". Qualquer pergunta ou texto longo não é despedida.
+function despedidaSemAssunto(texto) {
+  const t = String(texto || '').replace(/\*[^*\n]{1,60}\*\s*\n/g, '').trim(); // tira a assinatura "*Lara - Hospital*"
+  if (!t || t.length > 120 || t.includes('?')) return false;
+  if (/\b(mas|por[eé]m|valor|pre[cç]o|quanto|quero|queria|gostaria|demonstra|teste|testar|plano|assinar|link|funciona|mudei|ligar|liga)\b/i.test(t)) return false;
+  return /^(ok(ay)?|t[aá]|tudo (bem|certo)|beleza|blz|combinado|entendid[oa]|certo|perfeito|obrigad[oa]|grat[ao]|valeu|de nada|imagina|encerramos|at[eé] (mais|logo)|tchau|bom dia|boa tarde|boa noite|disponha|abra[cç]o|[👍🙏😊🙂👌]|\p{Extended_Pictographic})/iu.test(t);
 }
 
 async function crmAtualiza({ whats, email, status, texto }) {
