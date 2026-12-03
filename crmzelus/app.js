@@ -358,6 +358,7 @@
       quando: 'Mande depois da ligação ou da demonstração, junto com a mensagem de WhatsApp ou o e-mail.',
       arquivo: 'materiais/Zelus-Vet-Vet-Friday.pdf',
       capa: 'materiais/vet-friday-capa.png',
+      link: 'https://finderlab.com.br/materiais/Zelus-Vet-Vet-Friday.pdf',   // o link que vai para a clínica não fica no endereço do CRM
       ate: '2026-12-31',
     },
   ];
@@ -366,7 +367,7 @@
     var lista = MATERIAIS.filter(function (m) { return !m.ate || hoje() <= m.ate; });
     c.innerHTML = '<div class="materiais"><h2>Materiais</h2><p class="sub">Para mandar às clínicas. "Copiar link" copia o endereço do PDF para colar no WhatsApp ou no e-mail.</p>' +
       (lista.length ? lista.map(function (m, i) {
-        var url = new URL(m.arquivo, location.href).href;
+        var url = m.link || new URL(m.arquivo, location.href).href;
         return '<div class="material"><a class="mat-capa" href="' + esc(m.arquivo) + '" target="_blank" rel="noopener"><img src="' + esc(m.capa) + '" alt=""></a>' +
           '<div class="mat-txt"><h3>' + esc(m.titulo) + '</h3><p>' + esc(m.desc) + '</p><p class="sub"><b>Quando usar:</b> ' + esc(m.quando) + '</p>' +
           '<div class="mat-acoes"><a class="btn" href="' + esc(m.arquivo) + '" target="_blank" rel="noopener">Abrir</a>' +
