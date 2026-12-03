@@ -100,6 +100,19 @@
       'Se não for o momento, tudo bem também.\n\n{assinatura}'],
   ];
 
+  // O administrador pode editar os modelos na aba Modelos; a edição vem da API
+  // e substitui o padrão acima (sem edição, vale o padrão).
+  var MODELOS_PADRAO = MODELOS.slice();
+  var EDICOES = {};
+  function aplicarEdicoes(lista) {
+    EDICOES = {};
+    (lista || []).forEach(function (e) { EDICOES[e.chave] = e; });
+    MODELOS = MODELOS_PADRAO.map(function (m) {
+      var e = EDICOES[m[0]];
+      return e ? [m[0], m[1], e.assunto, e.texto] : m;
+    });
+  }
+
   var REGIOES = [['capital', 'São Paulo (capital)'], ['grande_sp', 'Grande SP'], ['recife', 'Recife e região'], ['outros', 'Outras cidades e online']];
 
   var st = {
@@ -228,8 +241,8 @@
 
   function carregar() {
     app.innerHTML = '<div class="carregando">Carregando contatos…</div>';
-    Promise.all([api('/crm-zelus/me'), api('/crm-zelus/leads')])
-      .then(function (r) { st.usuario = r[0]; st.leads = r[1]; render(); })
+    Promise.all([api('/crm-zelus/me'), api('/crm-zelus/leads'), api('/crm-zelus/modelos').catch(function () { return []; })])
+      .then(function (r) { st.usuario = r[0]; st.leads = r[1]; aplicarEdicoes(r[2]); render(); })
       .catch(function (err) { if (st.token) app.innerHTML = '<div class="carregando">' + esc(err.message) + '</div>'; });
   }
 
@@ -249,6 +262,7 @@
       '<button data-aba="retornos" class="' + (st.aba === 'retornos' ? 'on' : '') + '">Retornos' + (n ? '<span class="badge">' + n + '</span>' : '') + '</button>' +
       (admin ? '<button data-aba="painel" class="' + (st.aba === 'painel' ? 'on' : '') + '">Painel</button>' : '') +
       '<button data-aba="materiais" class="' + (st.aba === 'materiais' ? 'on' : '') + '">Materiais</button>' +
+      (admin ? '<button data-aba="modelos" class="' + (st.aba === 'modelos' ? 'on' : '') + '">Modelos</button>' : '') +
 
       '</nav><div class="quem"><span class="nomeu">' + esc(st.usuario ? st.usuario.nome : '') + '</span><button id="bSair">Sair</button></div></div>' +
       '<main id="conteudo"></main><div id="camada"></div>';
@@ -257,6 +271,7 @@
     if (st.aba === 'painel' && admin) painel();
     else if (st.aba === 'manual') manual();
     else if (st.aba === 'materiais') materiais();
+    else if (st.aba === 'modelos' && admin) modelos();
     else if (st.aba === 'retornos') retornos();
     else contatos();
     if (st.aberto) abrirFicha(st.aberto);
@@ -392,6 +407,47 @@
         (navigator.clipboard ? navigator.clipboard.writeText(b.dataset.link) : Promise.reject())
           .then(function () { b.textContent = 'Link copiado!'; setTimeout(function () { b.textContent = 'Copiar link'; }, 1800); })
           .catch(function () { prompt('Copie o link:', b.dataset.link); });
+      };
+    });
+  }
+
+  // ── modelos de e-mail (só administrador) ──────────────────────────────
+  function modelos() {
+    var c = document.getElementById('conteudo');
+    var lista = MODELOS_PADRAO.filter(function (m) { return m[0] !== 'branco'; });
+    c.innerHTML = '<div class="materiais modelos"><h2>Modelos de e-mail</h2>' +
+      '<p class="sub">O texto que aparece quando alguém escolhe o modelo na ficha. Quem envia ainda pode mexer antes de mandar. ' +
+      'Estas marcações são trocadas sozinhas: <code>{saudacao}</code> (Olá, Fulano,), <code>{clinica}</code> (nome do contato), <code>{eu}</code> (seu nome) e <code>{assinatura}</code>.</p>' +
+      lista.map(function (m) {
+        var e = EDICOES[m[0]];
+        var atual = e ? [e.assunto, e.texto] : [m[2], m[3]];
+        return '<form class="card modelo" data-chave="' + esc(m[0]) + '"><h3>' + esc(m[1]) + '</h3>' +
+          '<p class="sub">' + (e ? 'Editado' + (e.usuario && e.usuario.nome ? ' por ' + esc(e.usuario.nome) : '') + (e.updated_at ? ' em ' + quando(e.updated_at) : '') : 'Modelo padrão') + '</p>' +
+          '<label>Assunto</label><input type="text" name="assunto" maxlength="200" value="' + esc(atual[0]) + '">' +
+          '<label>Texto</label><textarea name="texto" rows="14">' + esc(atual[1]) + '</textarea>' +
+          '<div class="mat-acoes"><button class="btn" type="submit">Salvar</button>' +
+          (e ? '<button class="btn claro" type="button" data-restaurar>Voltar ao padrão</button>' : '') +
+          '<span class="sub msg"></span></div></form>';
+      }).join('') + '</div>';
+    var recarregar = function () { return api('/crm-zelus/modelos').then(aplicarEdicoes).then(modelos); };
+    c.querySelectorAll('form.modelo').forEach(function (f) {
+      var msg = f.querySelector('.msg');
+      f.onsubmit = function (ev) {
+        ev.preventDefault();
+        var texto = f.texto.value;
+        if (texto.trim().length < 2) { msg.textContent = 'Escreva o texto do e-mail.'; return; }
+        f.querySelector('[type=submit]').disabled = true;
+        msg.textContent = 'Salvando…';
+        api('/crm-zelus/modelos/' + f.dataset.chave, { method: 'PUT', body: { assunto: f.assunto.value, texto: texto } })
+          .then(recarregar)
+          .catch(function (err) { f.querySelector('[type=submit]').disabled = false; msg.textContent = err.message; });
+      };
+      var r = f.querySelector('[data-restaurar]');
+      if (r) r.onclick = function () {
+        if (!confirm('Voltar este modelo para o texto padrão? A edição será perdida.')) return;
+        r.disabled = true;
+        api('/crm-zelus/modelos/' + f.dataset.chave, { method: 'DELETE' }).then(recarregar)
+          .catch(function (err) { r.disabled = false; msg.textContent = err.message; });
       };
     });
   }
