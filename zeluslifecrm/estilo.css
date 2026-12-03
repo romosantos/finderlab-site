@@ -213,3 +213,11 @@ main { padding: 18px 20px 60px; max-width: 1320px; margin: 0 auto; }
 .ret-por button.on .n { color: #C8D3E3; }
 .ret-por button.drigo { background: #F4EFFF; border-color: #C9B5FA; color: #4B2F96; }
 .ret-por button.drigo.on { background: #6D4BD1; border-color: #6D4BD1; color: #fff; }
+
+/* Modelos de e-mail (admin) */
+.modelos .modelo { margin-bottom: 16px; }
+.modelos .modelo label { display: block; font-weight: 700; margin: 12px 0 4px; }
+.modelos .modelo input, .modelos .modelo textarea { width: 100%; }
+.modelos .modelo textarea { min-height: 260px; line-height: 1.45; }
+.modelos .mat-acoes { margin-top: 12px; align-items: center; }
+.modelos code { background: #eef6f9; padding: 1px 5px; border-radius: 5px; }
