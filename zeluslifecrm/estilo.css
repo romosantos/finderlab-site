@@ -221,3 +221,8 @@ main { padding: 18px 20px 60px; max-width: 1320px; margin: 0 auto; }
 .modelos .modelo textarea { min-height: 260px; line-height: 1.45; }
 .modelos .mat-acoes { margin-top: 12px; align-items: center; }
 .modelos code { background: #eef6f9; padding: 1px 5px; border-radius: 5px; }
+
+/* Excluir contato (admin) */
+.ficha .excluir { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; border-top: 1px solid var(--line); }
+.btn.perigo { color: #b42318; border-color: #f1c4bf; }
+.btn.perigo:hover { background: #fdf1f0; }

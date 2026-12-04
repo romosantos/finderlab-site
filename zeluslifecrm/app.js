@@ -613,8 +613,27 @@
       '<dt>Abordagem</dt><dd>' + esc(l.rede || '') + '</dd>' +
       '<dt>Site</dt><dd>' + esc(l.site || '') + '</dd>' +
       '<dt>Instagram</dt><dd>' + esc(l.instagram || '') + '</dd>' +
-      '</dl></section></aside>';
+      '</dl></section>' +
+      (st.usuario && st.usuario.papel === 'admin'
+        ? '<section class="excluir"><button type="button" class="btn claro perigo" id="bExcluir">Excluir contato</button>' +
+          '<span class="sub">Para quem está fora do público (ex.: quiropraxia, fisioterapia). Some do CRM para todos.</span></section>'
+        : '') +
+      '</aside>';
     ligarFechar();
+    var bExcluir = document.getElementById('bExcluir');
+    if (bExcluir) bExcluir.onclick = function () {
+      if (!confirm('Excluir "' + l.nome + '" do CRM? O contato some da lista para todos.')) return;
+      bExcluir.disabled = true;
+      api('/crm-zelus/leads/' + l.id, { method: 'DELETE' })
+        .then(function () {
+          st.leads = st.leads.filter(function (x) { return x.id !== l.id; });
+          st.aberto = null;
+          camada.innerHTML = '';
+          refrescarFundo();
+          st.aberto = null;
+        })
+        .catch(function (err) { bExcluir.disabled = false; alert(err.message); });
+    };
 
     camada.querySelectorAll('#canais button').forEach(function (b) {
       b.onclick = function () {
