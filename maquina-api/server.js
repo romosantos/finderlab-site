@@ -3929,10 +3929,12 @@ async function crmStatusDoWhats(whats) {
 // Mensagem curta de fecho, sem pergunta nem assunto novo: "Entendido.", "Obrigada! 😊", "Combinado, obrigada",
 // "Encerramos por aqui", "ok". Qualquer pergunta ou texto longo não é despedida.
 function despedidaSemAssunto(texto) {
+  // Depois de PARAR ou recusa, tudo que for curto, sem pergunta e sem assunto de compra é fecho de conversa
+  // ("Bom trabalho", "Por nada", "Grato", "Entendido", emoji). Lista fechada de palavras deixava passar (Mantiqueira, 04/12).
   const t = String(texto || '').replace(/\*[^*\n]{1,60}\*\s*\n/g, '').trim(); // tira a assinatura "*Lara - Hospital*"
   if (!t || t.length > 120 || t.includes('?')) return false;
-  if (/\b(mas|por[eé]m|valor|pre[cç]o|quanto|quero|queria|gostaria|demonstra|teste|testar|plano|assinar|link|funciona|mudei|ligar|liga)\b/i.test(t)) return false;
-  return /^(ok(ay)?|t[aá]|tudo (bem|certo)|beleza|blz|combinado|entendid[oa]|certo|perfeito|obrigad[oa]|grat[ao]|valeu|de nada|imagina|encerramos|at[eé] (mais|logo)|tchau|bom dia|boa tarde|boa noite|disponha|abra[cç]o|[👍🙏😊🙂👌]|\p{Extended_Pictographic})/iu.test(t);
+  if (/\b(mas|por[eé]m|valor|pre[cç]o|quanto|quero|queria|gostaria|demonstra|teste|testar|plano|assinar|link|funciona|mudei|ligar|liga|sistema|contratar|proposta|conversar|falar|dono|dona|respons[aá]vel|interesse|agend[a-z]*|reuni[aã]o|hor[aá]rio|amanh[aã]|semana)\b/i.test(t)) return false;
+  return true;
 }
 
 async function crmAtualiza({ whats, email, status, texto }) {
