@@ -55,7 +55,7 @@
       '- App do tutor: resumo da consulta, receita e lembretes de remédio e vacina. As consultas só para tirar dúvida caíram 30%.\n' +
       '- Leitura de exames: os resultados viram uma linha do tempo de cada paciente.\n\n' +
       'A condição do Vet Friday: fechando o plano anual até 31 de dezembro, a clínica leva 12 meses pagando 8, à vista ou em até 6x sem juros no cartão. Por exemplo, para até 300 pets cadastrados, o ano sai R$ 792 (6x de R$ 132), em vez de R$ 990. O sistema é o mesmo em todas as faixas; muda só o número de pets. A implantação é guiada, com treinamento da equipe.\n\n' +
-      'Antes de pagar qualquer coisa, dá para testar 14 dias grátis com tudo liberado: zelusvet.com.br. Se preferir, marco uma demonstração de 15 minutos no horário de vocês.\n\n' +
+      'Antes de pagar qualquer coisa, dá para testar 14 dias grátis com tudo liberado: zelusvet.com.br. Se preferir, marco uma demonstração de 30 minutos no horário de vocês.\n\n' +
       'Se não fizer sentido para vocês, é só responder este e-mail que eu não envio mais nada.\n\n{assinatura}'],
     ['primeiro', 'Primeiro contato', 'Menos tempo no prontuário na {clinica}',
       '{saudacao}\n\nSou a {eu}, do Zelus Vet. Escrevo porque a {clinica} é bem avaliada, e acho que o que construímos pode ajudar o dia a dia de vocês.\n\n' +
@@ -64,7 +64,7 @@
       '- App do tutor: o tutor recebe o resumo da consulta, a receita e os lembretes de medicação, e sobe exames que já aparecem para a clínica.\n' +
       '- Leitura de exames: cada marcador vira uma linha do tempo do paciente.\n\n' +
       'Na clínica onde rodamos o piloto, o escriba devolveu de 8 a 10 minutos por consulta e as mensagens dos tutores para a clínica caíram.\n\n' +
-      'Dá para testar 14 dias de graça, com tudo liberado: zelusvet.com.br. Se preferir, marco uma demonstração de 15 minutos no horário de vocês.\n\n' +
+      'Dá para testar 14 dias de graça, com tudo liberado: zelusvet.com.br. Se preferir, marco uma demonstração de 30 minutos no horário de vocês.\n\n' +
       'Se não fizer sentido para vocês, é só responder este e-mail que eu não envio mais nada.\n\n{assinatura}'],
     ['ligacao', 'Depois da ligação', 'Zelus Vet: o que conversamos',
       '{saudacao}\n\nObrigada pela conversa de hoje. Como combinamos, mando um resumo do Zelus Vet.\n\n' +
@@ -72,10 +72,10 @@
       '- App do tutor: resumo da consulta, receita e lembretes de medicação, o que diminui as mensagens e ligações para a clínica.\n' +
       '- Leitura de exames: os resultados viram uma linha do tempo de cada paciente.\n\n' +
       'São 14 dias grátis com tudo liberado, sem compromisso: zelusvet.com.br. ' + PRECOS + '\n\n' +
-      'Se quiser, marco uma demonstração de 15 minutos para mostrar funcionando. É só me dizer o melhor horário.\n\n{assinatura}'],
+      'Se quiser, marco uma demonstração de 30 minutos para mostrar funcionando. É só me dizer o melhor horário.\n\n{assinatura}'],
     ['retorno', 'Retorno (sem resposta)', 'Zelus Vet para a {clinica}',
       '{saudacao}\n\nPassando só para não deixar meu último e-mail perdido. Dá para testar o Zelus Vet 14 dias de graça, com tudo liberado e sem compromisso: zelusvet.com.br\n\n' +
-      'Se preferir, faço uma demonstração de 15 minutos no horário que for melhor para vocês. E se não for o momento, tudo bem também.\n\n{assinatura}'],
+      'Se preferir, faço uma demonstração de 30 minutos no horário que for melhor para vocês. E se não for o momento, tudo bem também.\n\n{assinatura}'],
     ['demo', 'Depois da demonstração', 'Obrigada pela demonstração',
       '{saudacao}\n\nObrigada pelo tempo na demonstração de hoje. Para começar os 14 dias grátis, é só criar a conta da clínica em zelusvet.com.br, com tudo liberado.\n\n' +
       PRECOS + '\n\nSe surgir qualquer dúvida no teste, é só responder este e-mail.\n\n{assinatura}'],
@@ -159,13 +159,13 @@
   // A pessoa pode editar antes de mandar; o envio é sempre dela, pelo próprio WhatsApp.
   var ZAP_MODELOS = [
     ['primeiro', 'Primeiro contato', 'Ver se respondeu',
-      '{ola} Aqui é a {eu}, do Zelus Vet. Temos um sistema para clínicas veterinárias com escriba de IA: ele ouve a consulta e entrega o prontuário pronto para o vet revisar. Posso te mostrar em 15 minutos? Também dá para testar 14 dias grátis em zelusvet.com.br.'],
+      '{ola} Aqui é a {eu}, do Zelus Vet. Temos um sistema para clínicas veterinárias com escriba de IA: ele ouve a consulta e entrega o prontuário pronto para o vet revisar. Posso te mostrar em 30 minutos? Também dá para testar 14 dias grátis em zelusvet.com.br.'],
     ['vetfriday', 'Vet Friday (até 31/12)', 'Ver se respondeu',
-      '{ola} Aqui é a {eu}, do Zelus Vet. Até 31/12 estamos com o Vet Friday: o plano anual sai 12 meses pagando 8, em até 6x sem juros. O sistema tem escriba de IA, app do tutor e leitura de exames, e dá para testar 14 dias grátis em zelusvet.com.br. Posso te mostrar em 15 minutos?'],
+      '{ola} Aqui é a {eu}, do Zelus Vet. Até 31/12 estamos com o Vet Friday: o plano anual sai 12 meses pagando 8, em até 6x sem juros. O sistema tem escriba de IA, app do tutor e leitura de exames, e dá para testar 14 dias grátis em zelusvet.com.br. Posso te mostrar em 30 minutos?'],
     ['retorno', 'Retorno (sem resposta)', 'Tentar de novo',
-      '{ola} Aqui é a {eu}, do Zelus Vet. Passando para saber se conseguiu ver o que te mandei. Se quiser, faço uma demonstração de 15 minutos no melhor horário para vocês.'],
+      '{ola} Aqui é a {eu}, do Zelus Vet. Passando para saber se conseguiu ver o que te mandei. Se quiser, faço uma demonstração de 30 minutos no melhor horário para vocês.'],
     ['conversa', 'Depois da conversa', 'Mandar a proposta ou marcar a demonstração',
-      '{ola} Aqui é a {eu}, do Zelus Vet. Obrigada pela conversa! Qual o melhor dia e horário para eu mostrar o sistema funcionando? São só 15 minutos.'],
+      '{ola} Aqui é a {eu}, do Zelus Vet. Obrigada pela conversa! Qual o melhor dia e horário para eu mostrar o sistema funcionando? São 30 minutos.'],
     ['demo', 'Confirmar demonstração', 'Fazer a demonstração',
       '{ola} Aqui é a {eu}, do Zelus Vet. Passando para confirmar a nossa demonstração. Continua bom para vocês?'],
     ['proposta', 'Cobrar a proposta', 'Cobrar a resposta da proposta',
