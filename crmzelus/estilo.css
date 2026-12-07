@@ -232,3 +232,19 @@ main { padding: 18px 20px 60px; max-width: 1320px; margin: 0 auto; }
 .ret-por button.on .n { color: #C8D3E3; }
 .ret-por button.drigo { background: #F4EFFF; border-color: #C9B5FA; color: #4B2F96; }
 .ret-por button.drigo.on { background: #6D4BD1; border-color: #6D4BD1; color: #fff; }
+
+/* Respostas novas (07/12) */
+.abas .badge.novo { background: #22C55E; color: #fff; }
+.tag-nova { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 999px; background: #22C55E; color: #fff; font-size: 11px; font-weight: 700; vertical-align: 1px; }
+.titulo-aba { margin: 6px 0 4px; font-size: 20px; color: var(--ink); }
+.respostas { display: grid; gap: 12px; }
+.resp-card { background: #fff; border: 1px solid #E3E8EF; border-left: 4px solid #22C55E; border-radius: 12px; padding: 14px 16px; }
+.resp-topo { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.resp-topo strong { font-size: 15px; color: var(--ink); }
+.resp-topo [class^="canal-"] { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: #D7F5E3; color: #146C3B; }
+.resp-topo .canal-email { background: #DCEBFF; color: #1D4F91; }
+.resp-trecho { margin: 10px 0; padding: 10px 12px; background: #F6F8FB; border-radius: 8px; white-space: pre-wrap; color: var(--ink); }
+.resp-acoes { display: flex; gap: 8px; flex-wrap: wrap; }
+.aviso-resp { background: #ECFDF3; border: 1px solid #A7F0C4; border-radius: 12px; }
+.obrig { color: #D92D20; }
+.resp-acoes .btn, .aviso-resp .btn { width: auto; margin-top: 0; }

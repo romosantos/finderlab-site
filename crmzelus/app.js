@@ -86,7 +86,7 @@
     leads: [],
     aba: 'contatos',
     retPor: '',
-    filtro: { q: '', status: '', prio: '', regiao: '', local: '', celular: false, drigo: '' },
+    filtro: { q: '', status: '', prio: '', regiao: '', local: '', celular: false, drigo: '', quem: '', res: '' },
     limite: 100,
     aberto: null,
     painelDias: 30,
@@ -206,11 +206,36 @@
   function carregar() {
     app.innerHTML = '<div class="carregando">Carregando contatos…</div>';
     Promise.all([api('/crm-zelus/me'), api('/crm-zelus/leads')])
-      .then(function (r) { st.usuario = r[0]; st.leads = r[1]; render(); })
+      .then(function (r) { st.usuario = r[0]; st.leads = r[1]; if (!st.abriu) { st.abriu = true; if (respostasPendentes().length) st.aba = 'respostas'; } render(); })
       .catch(function (err) { if (st.token) app.innerHTML = '<div class="carregando">' + esc(err.message) + '</div>'; });
   }
 
   // ── estrutura ──────────────────────────────────────────────────────────
+  // Próximo passo sugerido pelo resultado (mesma regra da API): ninguém fica sem retorno.
+  function maisDiasUteis(data, n) {
+    var d = new Date(data + 'T12:00:00Z');
+    while (n > 0) { d.setUTCDate(d.getUTCDate() + 1); var w = d.getUTCDay(); if (w !== 0 && w !== 6) n--; }
+    return d.toISOString().slice(0, 10);
+  }
+  var ENCERRA = { fechou: 1, sem_interesse: 1, numero_errado: 1 };
+  function sugestao(resultado) {
+    var h = hoje();
+    var t = {
+      nao_atendeu: ['Ligar de novo', 1], caixa_postal: ['Ligar de novo', 1], pediu_retorno: ['Retornar como a clínica pediu', 1],
+      enviado: ['Ver se recebeu e responder', 2], conversou: ['Mandar a proposta ou marcar a demonstração', 1],
+      interessado: ['Mandar a proposta ou marcar a demonstração', 1], respondeu: ['Mandar a proposta ou marcar a demonstração', 1],
+      demo_marcada: ['Fazer a demonstração', 1], em_teste: ['Acompanhar o teste', 3],
+    }[resultado];
+    if (ENCERRA[resultado]) return null;
+    t = t || ['Tentar de novo', 2];
+    return { passo: t[0], em: maisDiasUteis(h, t[1]) };
+  }
+  function respostasPendentes() {
+    return st.leads.filter(function (l) { return l.resposta_pendente_em; })
+      .sort(function (a, b) { return a.resposta_pendente_em < b.resposta_pendente_em ? 1 : -1; });
+  }
+  function abaBadge(rot, n, cls) { return rot + (n ? '<span class="badge' + (cls ? ' ' + cls : '') + '">' + n + '</span>' : ''); }
+
   function retornosPendentes() {
     var h = hoje();
     return st.leads.filter(function (l) { return l.proximo_em && l.proximo_em <= h && l.status !== 'fechou' && l.status !== 'sem_interesse' && l.status !== 'descartado'; }).length;
@@ -219,9 +244,11 @@
   function render() {
     var admin = st.usuario && st.usuario.papel === 'admin';
     var n = retornosPendentes();
+    var nr = respostasPendentes().length;
     app.innerHTML =
       '<div class="topo"><div class="marca">FINDER<span>LAB</span><span class="longo"> · Zelus Vet</span></div>' +
       '<nav class="abas">' +
+      '<button data-aba="respostas" class="' + (st.aba === 'respostas' ? 'on' : '') + '">' + abaBadge('Respostas', nr, 'novo') + '</button>' +
       '<button data-aba="contatos" class="' + (st.aba === 'contatos' ? 'on' : '') + '">Contatos</button>' +
       '<button data-aba="retornos" class="' + (st.aba === 'retornos' ? 'on' : '') + '">Retornos' + (n ? '<span class="badge">' + n + '</span>' : '') + '</button>' +
       (admin ? '<button data-aba="painel" class="' + (st.aba === 'painel' ? 'on' : '') + '">Painel</button>' : '') +
@@ -235,6 +262,7 @@
     else if (st.aba === 'manual') manual();
     else if (st.aba === 'materiais') materiais();
     else if (st.aba === 'retornos') retornos();
+    else if (st.aba === 'respostas') respostas();
     else contatos();
     if (st.aberto) abrirFicha(st.aberto);
   }
@@ -252,12 +280,23 @@
       if (f.celular && !l.celular) return false;
       if (f.drigo === 'drigo' && !l.drigo) return false;
       if (f.drigo === 'respondeu' && !l.respondeu_whatsapp) return false;
+      if (f.quem === 'meus' && !l.meu) return false;
+      if (f.quem === 'pendente' && !l.resposta_pendente_em) return false;
+      if (f.quem && f.quem.indexOf('p:') === 0 && l.contato_por !== f.quem.slice(2)) return false;
+      if (f.res && f.res.indexOf('c:') === 0 && l.ult_canal !== f.res.slice(2)) return false;
+      if (f.res && f.res.indexOf('r:') === 0 && l.ult_resultado !== f.res.slice(2)) return false;
       if (q) {
         var alvo = (l.nome + ' ' + (l.bairro || '') + ' ' + (l.cidade || '') + ' ' + (l.contato || '')).toLowerCase();
         if (alvo.indexOf(q) < 0 && !(qd.length >= 4 && digitos(l.telefone).indexOf(qd) >= 0)) return false;
       }
       return true;
     });
+  }
+
+  function pessoasContato() {
+    var s = {};
+    st.leads.forEach(function (l) { if (l.contato_por && l.contato_por !== 'Drigo') s[l.contato_por] = 1; });
+    return Object.keys(s).sort(function (a, b) { return a.localeCompare(b, 'pt-BR'); });
   }
 
   function locais() {
@@ -280,7 +319,7 @@
       : '<span class="sub">sem telefone</span>';
     return '<div class="linha' + (l.drigo ? ' drigo' : '') + '" data-id="' + esc(l.id) + '">' +
       '<div><span class="prio ' + esc(l.prioridade || 'C') + '">' + esc(l.prioridade || '·') + '</span></div>' +
-      '<div><div class="nome">' + esc(l.nome) + (l.drigo ? ' <span class="tag-drigo">Drigo</span>' : '') + (l.respondeu_whatsapp ? ' <span class="tag-resp">Respondeu</span>' : '') + '</div><div class="sub">' + esc([l.bairro, l.regiao === 'capital' ? l.zona : l.cidade].filter(Boolean).join(' · ')) +
+      '<div><div class="nome">' + esc(l.nome) + (l.drigo ? ' <span class="tag-drigo">Drigo</span>' : '') + (l.respondeu_whatsapp ? ' <span class="tag-resp">Respondeu</span>' : '') + (l.resposta_pendente_em ? ' <span class="tag-nova">Resposta nova</span>' : '') + '</div><div class="sub">' + esc([l.bairro, l.regiao === 'capital' ? l.zona : l.cidade].filter(Boolean).join(' · ')) +
       (l.nota ? ' · ★ ' + esc(l.nota) + ' (' + esc(l.avaliacoes || 0) + ')' : '') + '</div></div>' +
       '<div class="tel">' + tel + '</div>' +
       '<div>' + chip(l.status) + '</div>' +
@@ -302,6 +341,9 @@
       '<select id="fRegiao">' + opcoes(REGIOES, f.regiao, 'Todas as regiões') + '</select>' +
       '<select id="fLocal">' + opcoes(locais(), f.local, 'Zona ou cidade') + '</select>' +
       '<select id="fStatus">' + opcoes(STATUS, f.status, 'Todos os status') + '</select>' +
+      '<select id="fQuem">' + opcoes([['meus', 'Meus contatos'], ['pendente', 'Com resposta nova']].concat(pessoasContato().map(function (p) { return ['p:' + p, 'Último contato: ' + p]; })), f.quem, 'Quem contatou: todos') + '</select>' +
+      '<select id="fRes">' + opcoes(CANAIS.filter(function (x) { return x[0] !== 'outro'; }).map(function (x) { return ['c:' + x[0], 'Última tentativa: ' + (x[1] === 'WhatsApp' ? x[1] : x[1].toLowerCase())]; })
+        .concat(RESULTADOS.map(function (x) { return ['r:' + x[0], 'Resultado: ' + x[1]]; })), f.res, 'Canal e resultado: todos') + '</select>' +
       '<select id="fDrigo">' + opcoes([['drigo', 'Contatadas pelo Drigo'], ['respondeu', 'Responderam no WhatsApp']], f.drigo, 'Drigo: todas') + '</select>' +
       '<label class="chk"><input type="checkbox" id="fCel"' + (f.celular ? ' checked' : '') + '> Com WhatsApp</label>' +
       '</div>' +
@@ -324,6 +366,8 @@
     document.getElementById('fStatus').onchange = function (e) { f.status = e.target.value; st.limite = 100; contatos(); };
     document.getElementById('fCel').onchange = function (e) { f.celular = e.target.checked; st.limite = 100; contatos(); };
     document.getElementById('fDrigo').onchange = function (e) { f.drigo = e.target.value; st.limite = 100; contatos(); };
+    document.getElementById('fQuem').onchange = function (e) { f.quem = e.target.value; st.limite = 100; contatos(); };
+    document.getElementById('fRes').onchange = function (e) { f.res = e.target.value; st.limite = 100; contatos(); };
     var bResp = document.getElementById('bResp');
     if (bResp) bResp.onclick = function () { f.drigo = f.drigo === 'respondeu' ? '' : 'respondeu'; st.limite = 100; contatos(); };
     c.querySelectorAll('[data-st]').forEach(function (b) { b.onclick = function () { f.status = f.status === b.dataset.st ? '' : b.dataset.st; contatos(); }; });
@@ -410,6 +454,34 @@
         });
       })
       .catch(function (err) { c.innerHTML = '<div class="carregando">' + esc(err.message) + '</div>'; });
+  }
+
+  // Respostas que chegaram (e-mail ou WhatsApp) e ninguém tratou ainda.
+  function respostas() {
+    var lista = respostasPendentes();
+    var c = document.getElementById('conteudo');
+    c.innerHTML = '<h2 class="titulo-aba">Respostas novas</h2>' +
+      '<p class="sub" style="margin:0 0 14px">Clínicas que responderam e ainda não foram tratadas. Ao registrar uma tentativa ou marcar como tratada, a resposta sai daqui.</p>' +
+      (lista.length ? '<div class="respostas">' + lista.map(function (l) {
+        return '<div class="resp-card" data-id="' + esc(l.id) + '">' +
+          '<div class="resp-topo"><span class="canal-' + esc(l.resposta_canal || 'x') + '">' + (l.resposta_canal === 'email' ? 'E-mail' : 'WhatsApp') + '</span>' +
+          '<strong>' + esc(l.nome) + '</strong><span class="sub">' + quando(l.resposta_pendente_em) + '</span>' + chip(l.status) + '</div>' +
+          (l.resposta_trecho ? '<div class="resp-trecho">“' + esc(l.resposta_trecho) + '”</div>' : '') +
+          '<div class="resp-acoes"><button type="button" class="btn cheio" data-abrir="' + esc(l.id) + '">Abrir e responder</button>' +
+          '<button type="button" class="btn claro" data-tratada="' + esc(l.id) + '">Marcar como tratada</button></div></div>';
+      }).join('') + '</div>' : '<div class="vazio">Nenhuma resposta nova. Quando uma clínica responder por e-mail ou WhatsApp, ela aparece aqui.</div>');
+    c.querySelectorAll('[data-abrir]').forEach(function (b) { b.onclick = function () { abrirFicha(b.dataset.abrir); }; });
+    c.querySelectorAll('[data-tratada]').forEach(function (b) { b.onclick = function () { marcarTratada(b.dataset.tratada, b); }; });
+  }
+
+  function marcarTratada(id, botao) {
+    if (botao) botao.disabled = true;
+    return api('/crm-zelus/leads/' + id + '/resposta-tratada', { method: 'POST' })
+      .then(function () {
+        st.leads.forEach(function (l) { if (l.id === id) { l.resposta_pendente_em = null; l.resposta_canal = null; l.resposta_trecho = null; } });
+        refrescarFundo();
+      })
+      .catch(function (err) { if (botao) botao.disabled = false; alert(err.message); });
   }
 
   // Retornos separados por quem fez o último contato (Drigo, Tatiana, Rodrigo…):
@@ -502,6 +574,12 @@
       '<button type="button" class="btn cyan" id="bEmail">E-mail</button>' +
       '<a class="btn claro" target="_blank" rel="noopener" href="' + maps + '">Mapa</a>' +
       '</div><button class="fechar" aria-label="Fechar">×</button></header>' +
+      (l.resposta_pendente_em
+        ? '<section class="aviso-resp"><h3>Resposta nova por ' + (l.resposta_canal === 'email' ? 'e-mail' : 'WhatsApp') + ' · ' + quando(l.resposta_pendente_em) + '</h3>' +
+          (l.resposta_trecho ? '<div class="resp-trecho">“' + esc(l.resposta_trecho) + '”</div>' : '') +
+          '<p class="sub">Responda e registre a tentativa abaixo, ou marque como tratada se não precisa de ação.</p>' +
+          '<button type="button" class="btn claro" id="bTratada">Marcar como tratada</button></section>'
+        : '') +
 
       '<section id="sEmail" hidden><h3>Enviar e-mail</h3>' +
       (st.usuario && st.usuario.email
@@ -509,9 +587,9 @@
           '<label for="mPara">Para</label><input type="text" id="mPara" inputmode="email" value="' + esc(l.email || '') + '" placeholder="email@clinica.com.br">' +
           '<label for="mAssunto">Assunto</label><input type="text" id="mAssunto">' +
           '<label for="mTexto">Mensagem</label><textarea id="mTexto" style="min-height:300px"></textarea>' +
-          '<div class="duas"><div><label for="mPasso">Próximo passo</label><input type="text" id="mPasso" value="' + esc(l.proximo_passo || '') + '" placeholder="Ex.: ligar para ver se leu"></div>' +
-          '<div><label for="mData">Quando</label><input type="date" id="mData" value="' + esc(l.proximo_em || '') + '"></div></div>' +
-          '<p class="sub" style="margin:10px 0 0">Sai como ' + esc(st.usuario.email_nome) + ' &lt;' + esc(st.usuario.email) + '&gt;. As respostas da clínica chegam na caixa comercial.</p>' +
+          '<div class="duas"><div><label for="mPasso">Próximo passo</label><input type="text" id="mPasso" value="' + esc(l.proximo_passo || sugestao('enviado').passo) + '" placeholder="Ex.: ligar para ver se leu"></div>' +
+          '<div><label for="mData">Quando</label><input type="date" id="mData" value="' + esc(l.proximo_em && l.proximo_em > hoje() ? l.proximo_em : sugestao('enviado').em) + '"></div></div>' +
+          '<p class="sub" style="margin:10px 0 0">Sai como ' + esc(st.usuario.email_nome) + ' &lt;' + esc(st.usuario.email) + '&gt;. Se a clínica responder, a resposta aparece na aba Respostas.</p>' +
           '<button class="btn cheio" id="bEnviar">Enviar e-mail</button><div class="erro" id="mErro"></div>'
         : '<p class="sub">Seu usuário ainda não tem e-mail de envio. Peça para o Rodrigo cadastrar.</p>') +
       '</section>' +
@@ -520,8 +598,8 @@
       '<div class="canais" id="canais">' + CANAIS.map(function (c) { return '<button type="button" data-c="' + c[0] + '" class="' + (c[0] === canal ? 'on' : '') + '">' + c[1] + '</button>'; }).join('') + '</div>' +
       '<label for="iRes">Como foi</label><select id="iRes">' + opcoes(RESULTADOS, 'nao_atendeu') + '</select>' +
       '<label for="iNota">Anotação</label><textarea id="iNota" placeholder="Com quem falou, o que disseram, objeções…"></textarea>' +
-      '<div class="duas"><div><label for="iPasso">Próximo passo</label><input type="text" id="iPasso" placeholder="Ex.: ligar de novo, mandar proposta" value="' + esc(l.proximo_passo || '') + '"></div>' +
-      '<div><label for="iData">Quando</label><input type="date" id="iData" value="' + esc(l.proximo_em || '') + '"></div></div>' +
+      '<div class="duas"><div><label for="iPasso">Próximo passo <span class="obrig">*</span></label><input type="text" id="iPasso" placeholder="Ex.: ligar de novo, mandar proposta" value=""></div>' +
+      '<div><label for="iData">Quando <span class="obrig">*</span></label><input type="date" id="iData" value=""></div></div>' +
       '<label for="iStatus">Status depois da tentativa</label><select id="iStatus">' + opcoes(STATUS, '', 'Automático pelo resultado') + '</select>' +
       '<button class="btn cheio" id="bReg">Registrar</button><div class="erro" id="iErro"></div></section>' +
 
@@ -560,9 +638,26 @@
       b.onclick = function () {
         canal = b.dataset.c;
         camada.querySelectorAll('#canais button').forEach(function (x) { x.classList.toggle('on', x === b); });
-        if (canal === 'whatsapp' || canal === 'email') document.getElementById('iRes').value = 'enviado';
+        if (canal === 'whatsapp' || canal === 'email') { document.getElementById('iRes').value = 'enviado'; sugerirPasso(); }
       };
     });
+
+    // Próximo passo: preenchido pela sugestão do resultado (pode editar); recusa e fechamento não pedem.
+    var iRes = document.getElementById('iRes'), iPasso = document.getElementById('iPasso'), iData = document.getElementById('iData');
+    var passoMexido = false;
+    iPasso.oninput = iData.oninput = function () { passoMexido = true; };
+    var sugerirPasso = function () {
+      if (passoMexido) return;
+      var sg = sugestao(iRes.value);
+      iPasso.value = sg ? sg.passo : '';
+      iData.value = sg ? sg.em : '';
+    };
+    iRes.addEventListener('change', sugerirPasso);
+    sugerirPasso();
+    var bTratada = document.getElementById('bTratada');
+    if (bTratada) bTratada.onclick = function () {
+      marcarTratada(l.id, bTratada).then(function () { l.resposta_pendente_em = null; desenharFicha(l, hist, msgs); });
+    };
 
     var sEmail = document.getElementById('sEmail');
     document.getElementById('bEmail').onclick = function () {
@@ -613,6 +708,12 @@
       };
       var s = document.getElementById('iStatus').value;
       if (s) body.status = s;
+      var encerra = ENCERRA[body.resultado] || s === 'sem_interesse' || s === 'descartado' || s === 'fechou';
+      if (!encerra && (!body.proximo_passo || !body.proximo_em)) {
+        b.disabled = false;
+        document.getElementById('iErro').textContent = 'Preencha o próximo passo e a data, para o contato não sumir dos Retornos.';
+        return;
+      }
       api('/crm-zelus/leads/' + l.id + '/interacoes', { method: 'POST', body: body })
         .then(function (r) { atualizarLocal(r.lead); refrescarFundo(); desenharFicha(r.lead, r.interacoes, r.mensagens); })
         .catch(function (err) { b.disabled = false; document.getElementById('iErro').textContent = err.message; });
@@ -645,9 +746,11 @@
   /** Atualiza a lista atrás da ficha sem fechar a ficha. */
   function refrescarFundo() {
     var ab = st.aberto;
-    if (st.aba === 'retornos') retornos(); else if (st.aba === 'contatos') atualizarListaOuTudo();
+    if (st.aba === 'retornos') retornos(); else if (st.aba === 'respostas') respostas(); else if (st.aba === 'contatos') atualizarListaOuTudo();
     var b = app.querySelector('[data-aba="retornos"]');
-    if (b) { var n = retornosPendentes(); b.innerHTML = 'Retornos' + (n ? '<span class="badge">' + n + '</span>' : ''); }
+    if (b) b.innerHTML = abaBadge('Retornos', retornosPendentes());
+    var br = app.querySelector('[data-aba="respostas"]');
+    if (br) br.innerHTML = abaBadge('Respostas', respostasPendentes().length, 'novo');
     st.aberto = ab;
   }
   function atualizarListaOuTudo() { if (document.querySelector('.lista')) atualizarLista(); }
