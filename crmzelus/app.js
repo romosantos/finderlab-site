@@ -88,7 +88,7 @@
     usuario: null,
     leads: [],
     aba: 'hoje',
-    soMeus: false,
+    filaPor: localStorage.getItem('crmzelus_fila_por') || '',
     semana: null,
     retPor: '',
     filtro: { q: '', status: '', prio: '', regiao: '', local: '', celular: false, drigo: '', quem: '', res: '' },
@@ -499,7 +499,19 @@
   function filaHoje() {
     var c = document.getElementById('conteudo');
     var todos = montarFila();
-    var itens = st.soMeus ? todos.filter(function (i) { return i.l.meu || i.grupo === 'resposta'; }) : todos;
+    // Filtro por quem fez o último contato (Drigo, Tatiana, Rodrigo…), como nos Retornos.
+    var quem = function (i) { return i.l.contato_por || 'Sem registro'; };
+    var cont = {};
+    todos.forEach(function (i) { var q = quem(i); cont[q] = (cont[q] || 0) + 1; });
+    var pessoas = Object.keys(cont).sort(function (a, b) {
+      var pa = a === 'Drigo' ? 0 : a === 'Sem registro' ? 2 : 1, pb = b === 'Drigo' ? 0 : b === 'Sem registro' ? 2 : 1;
+      return pa - pb || a.localeCompare(b, 'pt-BR');
+    });
+    if (st.filaPor && !cont[st.filaPor]) st.filaPor = '';
+    var itens = st.filaPor ? todos.filter(function (i) { return quem(i) === st.filaPor; }) : todos;
+    var pilula = function (val, rot, n) {
+      return '<button type="button" data-fpor="' + esc(val) + '" class="' + (st.filaPor === val ? 'on' : '') + (val === 'Drigo' ? ' drigo' : '') + '">' + esc(rot) + ' <span class="n">' + n + '</span></button>';
+    };
     var sm = st.semana;
     var canais = sm && sm.por_canal ? Object.keys(sm.por_canal).map(function (k) { return rotulo(CANAIS, k).toLowerCase().replace('whatsapp', 'WhatsApp') + ' ' + sm.por_canal[k]; }).join(', ') : '';
     var item = function (i) {
@@ -510,7 +522,7 @@
         '<div class="fi-txt"><div class="nome">' + esc(l.nome) + ' ' + chip(l.status) + '</div>' +
         '<div class="fi-motivo">' + esc(motivo) + (i.atraso ? ' <span class="atrasado">· atrasado ' + i.atraso + (i.atraso > 1 ? ' dias' : ' dia') + '</span>' : '') + '</div>' +
         (i.grupo === 'resposta' && l.resposta_trecho ? '<div class="resp-trecho">“' + esc(l.resposta_trecho) + '”</div>' : '') +
-        '<div class="sub">' + esc([l.bairro, l.regiao === 'capital' ? l.zona : l.cidade].filter(Boolean).join(' · ')) + (l.contato_por ? ' · último contato: ' + esc(l.contato_por) : '') + '</div></div>' +
+        '<div class="sub">' + esc([l.bairro, l.regiao === 'capital' ? l.zona : l.cidade].concat(l.contato_por ? ['último contato: ' + l.contato_por] : []).filter(Boolean).join(' · ')) + '</div></div>' +
         '<div class="fi-acoes">' +
         (l.telefone ? '<a class="btn claro" href="tel:' + esc(digitos(l.telefone)) + '" onclick="event.stopPropagation()">Ligar</a>' : '') +
         (zap ? '<a class="btn cyan" target="_blank" rel="noopener" href="' + zap + '" onclick="event.stopPropagation()">WhatsApp</a>' : '') +
@@ -519,13 +531,15 @@
     c.innerHTML = '<h2 class="titulo-aba">Hoje</h2>' +
       '<p class="sub" style="margin:0 0 12px">O que fazer agora, do mais importante para o menos. Ao registrar a tentativa com o próximo passo, o contato sai daqui.</p>' +
       (sm ? '<div class="semana"><b>Sua semana:</b> ' + sm.tentativas + ' tentativa' + (sm.tentativas === 1 ? '' : 's') + (canais ? ' (' + esc(canais) + ')' : '') + ' · ' + sm.conversas + ' com conversa</div>' : '') +
-      '<label class="chk" style="display:inline-flex;gap:6px;align-items:center;margin:0 0 6px"><input type="checkbox" id="fMeus"' + (st.soMeus ? ' checked' : '') + '> Só os meus contatos (e as respostas)</label>' +
+      '<div class="ret-por">' + pilula('', 'Todos', todos.length) + pessoas.map(function (p) { return pilula(p, p, cont[p]); }).join('') + '</div>' +
       (itens.length ? GRUPOS_FILA.map(function (g) {
         var lista = itens.filter(function (i) { return i.grupo === g[0]; });
         if (!lista.length) return '';
         return '<h3 class="fila-grupo">' + esc(g[1]) + ' <span class="sub">(' + lista.length + ')</span></h3><div class="fila">' + lista.map(item).join('') + '</div>';
       }).join('') : '<div class="vazio">Nada pendente para hoje. Bom trabalho!</div>');
-    document.getElementById('fMeus').onchange = function (e) { st.soMeus = e.target.checked; filaHoje(); };
+    c.querySelectorAll('[data-fpor]').forEach(function (b) {
+      b.onclick = function () { st.filaPor = b.dataset.fpor; localStorage.setItem('crmzelus_fila_por', st.filaPor); filaHoje(); };
+    });
     c.querySelectorAll('.fila-item[data-id]').forEach(function (r) { r.onclick = function () { abrirFicha(r.dataset.id); }; });
   }
 
