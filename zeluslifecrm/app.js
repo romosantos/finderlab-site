@@ -704,6 +704,7 @@
         '<div class="fi-txt"><div class="nome">' + esc(l.nome) + ' ' + chip(l.status) + '</div>' +
         '<div class="fi-motivo">' + esc(motivo) + (i.atraso ? ' <span class="atrasado">· atrasado ' + i.atraso + (i.atraso > 1 ? ' dias' : ' dia') + '</span>' : '') + '</div>' +
         (i.grupo === 'resposta' && l.resposta_trecho ? '<div class="resp-trecho">“' + esc(l.resposta_trecho) + '”</div>' : '') +
+        (i.grupo !== 'resposta' && l.ult_conversa ? ultimaConversaHtml(l) : '') +
         '<div class="sub">' + esc([l.bairro, l.regiao === 'capital' ? l.zona : l.cidade].concat(l.contato_por ? ['último contato: ' + l.contato_por] : []).filter(Boolean).join(' · ')) + '</div></div>' +
         '<div class="fi-acoes">' +
         (l.telefone ? '<a class="btn claro" href="tel:' + esc(digitos(l.telefone)) + '" onclick="event.stopPropagation()">Ligar</a>' : '') +
@@ -822,6 +823,72 @@
       .catch(function (err) { if (botao) botao.disabled = false; alert(err.message); });
   }
 
+  // ── conversa: o teor do que foi falado, sem precisar caçar no histórico ──
+  /** Uma linha com o último registro com texto (vem da API em ult_conversa). */
+  function ultimaConversaHtml(l) {
+    var u = l.ult_conversa;
+    if (!u) return '<div class="ult-conv vazio-conv">Nenhuma anotação ainda.</div>';
+    var c = u.por === 'Contato' ? null : corPessoa(u.por);
+    return '<div class="ult-conv' + (u.por === 'Contato' ? ' dele' : '') + '"' + (c ? ' style="border-left-color:' + c[3] + '"' : '') + '>' +
+      '<span class="uc-q">' + dataBr(u.em) + ' · ' + esc(u.por === 'Contato' ? 'Resposta do contato' : u.por) + ' · ' + esc(rotulo(CANAIS, u.canal)) + ' · ' + esc(rotulo(RESULTADOS, u.resultado)) + '</span>' +
+      '<span class="uc-t">' + esc(u.trecho) + '</span></div>';
+  }
+  /** Histórico como conversa: do mais antigo para o mais novo; equipe à direita, contato à esquerda. */
+  function conversaTimeline(hist) {
+    if (!hist || !hist.length) return '<p class="sub">Nenhuma tentativa ainda.</p>';
+    return '<div class="conv">' + hist.slice().reverse().map(function (h) {
+      var recebido = h.email_direcao === 'recebido';
+      var nome = h.usuario ? h.usuario.nome : '';
+      var curto = nome.split(/ [-/] /)[0].trim();
+      var res = esc(rotulo(RESULTADOS, h.resultado)) + (h.status_depois ? ' → ' + esc(rotulo(STATUS, h.status_depois)) : '');
+      if (!recebido && !h.usuario) {
+        return '<div class="msg sistema">' + dataBr(h.created_at) + ' · ' + (h.nota ? esc(h.nota) : 'Importado da planilha') + '</div>';
+      }
+      var texto = h.nota ? esc(h.nota) : '';
+      if (!texto && !h.email_assunto) {
+        // tentativa sem anotação (ex.: não atendeu): linha curta
+        return '<div class="msg curta">' + quando(h.created_at) + ' · ' + esc(curto) + ' · ' + esc(rotulo(CANAIS, h.canal)) + ' · ' + res + '</div>';
+      }
+      var c = recebido ? null : corPessoa(curto);
+      return '<div class="msg ' + (recebido ? 'contato' : 'equipe') + '"' + (c ? ' style="border-left-color:' + c[3] + '"' : '') + '>' +
+        '<div class="q">' + quando(h.created_at) + ' · ' + (recebido ? 'Resposta do contato' : esc(curto)) + ' · ' + esc(rotulo(CANAIS, h.canal)) + ' · ' + res + '</div>' +
+        (h.email_assunto ? '<div class="assunto">' + (recebido ? '' : 'E-mail: ') + esc(h.email_assunto) + '</div>' : '') +
+        (texto ? '<div class="txt">' + texto + '</div>' : '') + '</div>';
+    }).join('') + '</div>';
+  }
+  /** Cartão do Retorno: próximo passo, última conversa e a conversa inteira ao clicar. */
+  function cartaoRetorno(l) {
+    var h = hoje();
+    var quando_ = l.proximo_em < h ? '<span class="atrasado">Atrasado ' + diasEntre(l.proximo_em, h) + (diasEntre(l.proximo_em, h) > 1 ? ' dias' : ' dia') + '</span>'
+      : l.proximo_em === h ? '<span class="hoje">Hoje</span>' : '<span>' + dataBr(l.proximo_em) + '</span>';
+    var zap = l.celular ? zapLink(l.telefone) : '';
+    return '<div class="ret-card" data-rid="' + esc(l.id) + '">' +
+      '<div class="rc-topo"><strong>' + esc(l.nome) + '</strong>' + tagPessoa(l.contato_por) + chip(l.status) +
+      '<span class="sub">' + esc([l.bairro, l.regiao === 'capital' ? l.zona : l.cidade].filter(Boolean).join(' · ')) + (l.tentativas ? ' · ' + l.tentativas + ' tentativa' + (l.tentativas > 1 ? 's' : '') : '') + '</span></div>' +
+      '<div class="rc-passo">' + quando_ + ' · ' + esc(l.proximo_passo || 'Sem próximo passo') + '</div>' +
+      ultimaConversaHtml(l) +
+      '<div class="rc-acoes">' +
+      '<button type="button" class="btn claro" data-verconv="' + esc(l.id) + '">Ver conversa</button>' +
+      (l.telefone ? '<a class="btn claro" href="tel:' + esc(digitos(l.telefone)) + '">Ligar</a>' : '') +
+      (zap ? '<a class="btn cyan" target="_blank" rel="noopener" href="' + zap + '">WhatsApp</a>' : '') +
+      '<button type="button" class="btn cheio" data-abrir="' + esc(l.id) + '">Abrir e registrar</button></div>' +
+      '<div class="rc-conv" hidden></div></div>';
+  }
+  function ligarCartoes(c) {
+    c.querySelectorAll('[data-abrir]').forEach(function (b) { b.onclick = function () { abrirFicha(b.dataset.abrir); }; });
+    c.querySelectorAll('[data-verconv]').forEach(function (b) {
+      b.onclick = function () {
+        var box = b.closest('.ret-card').querySelector('.rc-conv');
+        if (!box.hidden) { box.hidden = true; b.textContent = 'Ver conversa'; return; }
+        box.hidden = false; b.textContent = 'Esconder conversa';
+        box.innerHTML = '<p class="sub">Carregando…</p>';
+        api('/crm-zelus/leads/' + b.dataset.verconv)
+          .then(function (r) { box.innerHTML = conversaTimeline(r.interacoes); })
+          .catch(function (err) { box.innerHTML = '<div class="erro">' + esc(err.message) + '</div>'; });
+      };
+    });
+  }
+
   // Retornos separados por quem fez o último contato (Drigo, Tatiana, Rodrigo…):
   // contato_por vem da API. Uma aba por pessoa, mais "Todos".
   function retornos() {
@@ -855,10 +922,10 @@
       pessoas.map(function (p) { return aba(p, p, cont[p].total, cont[p].pend); }).join('') + '</div>' +
       grupos.map(function (g) {
         return '<h3 style="margin:18px 0 8px;color:var(--ink)">' + g[0] + ' <span class="sub">(' + g[1].length + ')</span></h3>' +
-          '<div class="lista">' + (g[1].length ? g[1].map(linhaHtml).join('') : '<div class="vazio">Nada aqui.</div>') + '</div>';
+          (g[1].length ? '<div class="ret-cards">' + g[1].map(cartaoRetorno).join('') + '</div>' : '<div class="vazio pouco">Nada aqui.</div>');
       }).join('');
     c.querySelectorAll('[data-por]').forEach(function (b) { b.onclick = function () { st.retPor = b.dataset.por; retornos(); }; });
-    ligarLinhas(c);
+    ligarCartoes(c);
   }
 
   // ── ficha da clínica ───────────────────────────────────────────────────
@@ -913,6 +980,7 @@
           '<button type="button" class="btn claro" id="bTratada">Marcar como tratada</button></div>' +
           '<div id="iaBox"></div></section>'
         : '') +
+      '<section class="sec-conv"><h3>Conversa (' + hist.length + ')</h3>' + conversaTimeline(hist) + '</section>' +
       (zap && !l.resposta_pendente_em ? '<section id="sZap"><h3>Mensagem pronta no WhatsApp</h3>' +
         '<label for="zModelo">Modelo</label><select id="zModelo">' + opcoes(zapModelosVisiveis().map(function (m) { return [m[0], m[1]]; }), zapChave(l)) + '</select>' +
         '<textarea id="zTexto" style="min-height:130px"></textarea>' +
@@ -955,15 +1023,6 @@
       '<label class="chk" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="eCel"' + (l.celular ? ' checked' : '') + '> O telefone é celular (tem WhatsApp)</label>' +
       '<button class="btn cheio claro" id="bSalvar">Salvar alterações</button><div class="erro" id="eErro"></div></section>' +
 
-      '<section><h3>Histórico (' + hist.length + ')</h3>' +
-      (hist.length ? '<ul class="hist">' + hist.map(function (h) {
-        return '<li><div class="q">' + quando(h.created_at) + ' · ' + esc(rotulo(CANAIS, h.canal)) + ' · ' + esc(h.usuario ? h.usuario.nome : h.email_direcao === 'recebido' ? 'Resposta do contato' : 'Importado da planilha') + '</div>' +
-          '<div class="r">' + esc(rotulo(RESULTADOS, h.resultado)) + (h.status_depois ? ' → ' + esc(rotulo(STATUS, h.status_depois)) : '') + '</div>' +
-          (h.email_assunto
-            ? '<details class="mail"><summary>' + (h.email_direcao === 'recebido' ? 'Resposta de ' : 'Para ') + esc(h.email_para || '') + ' · ' + esc(h.email_assunto) + '</summary><div class="corpo">' + esc(h.nota || '') + '</div></details>'
-            : (h.nota ? '<div class="nota">' + esc(h.nota) + '</div>' : '')) + '</li>';
-      }).join('') + '</ul>' : '<p class="sub">Nenhuma tentativa ainda.</p>') + '</section>' +
-
       '<section><h3>Dados do contato</h3><dl class="dados">' +
       '<dt>Prioridade</dt><dd>' + esc(l.prioridade || '') + '</dd>' +
       '<dt>Endereço</dt><dd>' + esc(l.endereco || '') + '</dd>' +
@@ -977,6 +1036,8 @@
         : '') +
       '</aside>';
     ligarFechar();
+    var cv = camada.querySelector('.sec-conv .conv');
+    if (cv) cv.scrollTop = cv.scrollHeight; // a conversa abre no fim, no mais recente
     // fila corrida
     var bPular = document.getElementById('bPular');
     if (bPular) bPular.onclick = function () { proximoDaCorrida(l.id); };
