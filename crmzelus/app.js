@@ -495,23 +495,37 @@
       .catch(function (err) { c.innerHTML = '<div class="carregando">' + esc(err.message) + '</div>'; });
   }
 
-  // Aba Hoje: a fila do dia em ordem de prioridade (o mesmo do e-mail das 9h).
-  function filaHoje() {
-    var c = document.getElementById('conteudo');
-    var todos = montarFila();
-    // Filtro por quem fez o último contato (Drigo, Tatiana, Rodrigo…), como nos Retornos.
-    var quem = function (i) { return i.l.contato_por || 'Sem registro'; };
+  // Filtro por quem fez o último contato (Drigo, Tatiana, Rodrigo…), igual nas abas Hoje e Respostas.
+  // A escolha vale para as duas e fica salva no navegador.
+  function filtroPessoas(lista, leadDe) {
+    var quem = function (x) { return leadDe(x).contato_por || 'Sem registro'; };
     var cont = {};
-    todos.forEach(function (i) { var q = quem(i); cont[q] = (cont[q] || 0) + 1; });
+    lista.forEach(function (x) { var q = quem(x); cont[q] = (cont[q] || 0) + 1; });
     var pessoas = Object.keys(cont).sort(function (a, b) {
       var pa = a === 'Drigo' ? 0 : a === 'Sem registro' ? 2 : 1, pb = b === 'Drigo' ? 0 : b === 'Sem registro' ? 2 : 1;
       return pa - pb || a.localeCompare(b, 'pt-BR');
     });
-    if (st.filaPor && !cont[st.filaPor]) st.filaPor = '';
-    var itens = st.filaPor ? todos.filter(function (i) { return quem(i) === st.filaPor; }) : todos;
+    var atual = st.filaPor && cont[st.filaPor] ? st.filaPor : '';
     var pilula = function (val, rot, n) {
-      return '<button type="button" data-fpor="' + esc(val) + '" class="' + (st.filaPor === val ? 'on' : '') + (val === 'Drigo' ? ' drigo' : '') + '">' + esc(rot) + ' <span class="n">' + n + '</span></button>';
+      return '<button type="button" data-fpor="' + esc(val) + '" class="' + (atual === val ? 'on' : '') + (val === 'Drigo' ? ' drigo' : '') + '">' + esc(rot) + ' <span class="n">' + n + '</span></button>';
     };
+    return {
+      lista: atual ? lista.filter(function (x) { return quem(x) === atual; }) : lista,
+      html: '<div class="ret-por">' + pilula('', 'Todos', lista.length) + pessoas.map(function (p) { return pilula(p, p, cont[p]); }).join('') + '</div>',
+    };
+  }
+  function ligarFiltroPessoas(c, redesenhar) {
+    c.querySelectorAll('[data-fpor]').forEach(function (b) {
+      b.onclick = function () { st.filaPor = b.dataset.fpor; localStorage.setItem('crmzelus_fila_por', st.filaPor); redesenhar(); };
+    });
+  }
+
+  // Aba Hoje: a fila do dia em ordem de prioridade (o mesmo do e-mail das 9h).
+  function filaHoje() {
+    var c = document.getElementById('conteudo');
+    var todos = montarFila();
+    var fp = filtroPessoas(todos, function (i) { return i.l; });
+    var itens = fp.lista;
     var sm = st.semana;
     var canais = sm && sm.por_canal ? Object.keys(sm.por_canal).map(function (k) { return rotulo(CANAIS, k).toLowerCase().replace('whatsapp', 'WhatsApp') + ' ' + sm.por_canal[k]; }).join(', ') : '';
     var item = function (i) {
@@ -531,34 +545,36 @@
     c.innerHTML = '<h2 class="titulo-aba">Hoje</h2>' +
       '<p class="sub" style="margin:0 0 12px">O que fazer agora, do mais importante para o menos. Ao registrar a tentativa com o próximo passo, o contato sai daqui.</p>' +
       (sm ? '<div class="semana"><b>Sua semana:</b> ' + sm.tentativas + ' tentativa' + (sm.tentativas === 1 ? '' : 's') + (canais ? ' (' + esc(canais) + ')' : '') + ' · ' + sm.conversas + ' com conversa</div>' : '') +
-      '<div class="ret-por">' + pilula('', 'Todos', todos.length) + pessoas.map(function (p) { return pilula(p, p, cont[p]); }).join('') + '</div>' +
+      fp.html +
       (itens.length ? GRUPOS_FILA.map(function (g) {
         var lista = itens.filter(function (i) { return i.grupo === g[0]; });
         if (!lista.length) return '';
         return '<h3 class="fila-grupo">' + esc(g[1]) + ' <span class="sub">(' + lista.length + ')</span></h3><div class="fila">' + lista.map(item).join('') + '</div>';
       }).join('') : '<div class="vazio">Nada pendente para hoje. Bom trabalho!</div>');
-    c.querySelectorAll('[data-fpor]').forEach(function (b) {
-      b.onclick = function () { st.filaPor = b.dataset.fpor; localStorage.setItem('crmzelus_fila_por', st.filaPor); filaHoje(); };
-    });
+    ligarFiltroPessoas(c, filaHoje);
     c.querySelectorAll('.fila-item[data-id]').forEach(function (r) { r.onclick = function () { abrirFicha(r.dataset.id); }; });
   }
 
   // Respostas que chegaram (e-mail ou WhatsApp) e ninguém tratou ainda.
   function respostas() {
-    var lista = respostasPendentes();
+    var todas = respostasPendentes();
+    var fp = filtroPessoas(todas, function (l) { return l; });
+    var lista = fp.lista;
     var c = document.getElementById('conteudo');
     c.innerHTML = '<h2 class="titulo-aba">Respostas novas</h2>' +
       '<p class="sub" style="margin:0 0 14px">Clínicas que responderam e ainda não foram tratadas. Ao registrar uma tentativa ou marcar como tratada, a resposta sai daqui.</p>' +
+      (todas.length ? fp.html : '') +
       (lista.length ? '<div class="respostas">' + lista.map(function (l) {
         return '<div class="resp-card" data-id="' + esc(l.id) + '">' +
           '<div class="resp-topo"><span class="canal-' + esc(l.resposta_canal || 'x') + '">' + (l.resposta_canal === 'email' ? 'E-mail' : 'WhatsApp') + '</span>' +
-          '<strong>' + esc(l.nome) + '</strong><span class="sub">' + quando(l.resposta_pendente_em) + '</span>' + chip(l.status) + '</div>' +
+          '<strong>' + esc(l.nome) + '</strong><span class="sub">' + quando(l.resposta_pendente_em) + (l.contato_por ? ' · último contato: ' + esc(l.contato_por) : '') + '</span>' + chip(l.status) + '</div>' +
           (l.resposta_trecho ? '<div class="resp-trecho">“' + esc(l.resposta_trecho) + '”</div>' : '') +
           '<div class="resp-acoes"><button type="button" class="btn cheio" data-abrir="' + esc(l.id) + '">Abrir e responder</button>' +
           '<button type="button" class="btn claro" data-tratada="' + esc(l.id) + '">Marcar como tratada</button></div></div>';
       }).join('') + '</div>' : '<div class="vazio">Nenhuma resposta nova. Quando uma clínica responder por e-mail ou WhatsApp, ela aparece aqui.</div>');
     c.querySelectorAll('[data-abrir]').forEach(function (b) { b.onclick = function () { abrirFicha(b.dataset.abrir); }; });
     c.querySelectorAll('[data-tratada]').forEach(function (b) { b.onclick = function () { marcarTratada(b.dataset.tratada, b); }; });
+    ligarFiltroPessoas(c, respostas);
   }
 
   function marcarTratada(id, botao) {
