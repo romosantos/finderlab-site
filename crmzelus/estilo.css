@@ -248,3 +248,28 @@ main { padding: 18px 20px 60px; max-width: 1320px; margin: 0 auto; }
 .aviso-resp { background: #ECFDF3; border: 1px solid #A7F0C4; border-radius: 12px; }
 .obrig { color: #D92D20; }
 .resp-acoes .btn, .aviso-resp .btn { width: auto; margin-top: 0; }
+
+/* Fase 2 (07/12): aba Hoje, proposta enviada, respostas automáticas */
+.st-proposta_enviada { background: #FCE7F3; color: #9D174D; }
+.semana { background: var(--tint); border-radius: 10px; padding: 10px 14px; margin: 0 0 10px; color: var(--ink); }
+.fila-grupo { margin: 18px 0 8px; color: var(--ink); font-size: 16px; }
+.fila { display: grid; gap: 8px; }
+.fila-item { display: flex; gap: 14px; align-items: center; justify-content: space-between; background: #fff; border: 1px solid var(--line); border-left: 4px solid var(--line); border-radius: 12px; padding: 12px 14px; cursor: pointer; }
+.fila-item:hover { border-color: var(--cyan); }
+.fila-item.g-resposta { border-left-color: #22C55E; }
+.fila-item.g-teste, .fila-item.g-demo { border-left-color: #7C3AED; }
+.fila-item.g-proposta { border-left-color: #DB2777; }
+.fila-item.g-conversa { border-left-color: #0284C7; }
+.fila-item.g-tentativa { border-left-color: #D97706; }
+.fila-item.g-sem_passo { border-left-color: var(--bad); }
+.fila-item .nome { font-weight: 700; color: var(--ink); }
+.fila-item .nome .chip { margin-left: 6px; vertical-align: 1px; }
+.fi-motivo { margin: 3px 0; color: var(--txt); }
+.fi-txt { min-width: 0; flex: 1; }
+.fi-txt .resp-trecho { margin: 6px 0; }
+.fi-acoes { display: flex; gap: 6px; flex-shrink: 0; }
+.fi-acoes .btn { width: auto; margin-top: 0; padding: 7px 12px; }
+@media (max-width: 640px) { .fila-item { flex-direction: column; align-items: stretch; } .fi-acoes .btn { flex: 1; text-align: center; } }
+.tag-auto { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 999px; background: #E5E7EB; color: #4B5563; font-size: 10px; font-weight: 700; }
+.tag-auto.golpe { background: #FEE2E2; color: #991B1B; }
+.chat .bolha.clinica.auto { opacity: .6; }
