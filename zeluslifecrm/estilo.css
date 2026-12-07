@@ -52,7 +52,9 @@ textarea { min-height: 70px; resize: vertical; }
 main { padding: 18px 20px 60px; max-width: 1320px; margin: 0 auto; }
 
 /* Filtros */
-.filtros { display: grid; grid-template-columns: 2fr repeat(5, 1fr) auto; gap: 8px; margin-bottom: 12px; align-items: center; }
+.filtros { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; align-items: center; }
+.filtros .busca { flex: 2 1 320px; width: auto; }
+.filtros select { flex: 1 1 200px; width: auto; min-width: 0; }
 .filtros label.chk { margin: 0; display: flex; align-items: center; gap: 6px; font-weight: 500; white-space: nowrap; }
 .resumo { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
 .resumo button { border: 1px solid var(--line); background: #fff; border-radius: 99px; padding: 5px 11px; font-size: 12.5px; cursor: pointer; }
@@ -132,8 +134,8 @@ main { padding: 18px 20px 60px; max-width: 1320px; margin: 0 auto; }
 .feed a { font-weight: 700; color: var(--ink); text-decoration: none; cursor: pointer; }
 
 @media (max-width: 900px) {
-  .filtros { grid-template-columns: 1fr 1fr; }
-  .filtros .busca { grid-column: 1 / -1; }
+  .filtros .busca { flex-basis: 100%; }
+  .filtros select { flex-basis: 40%; }
   .linha.cab { display: none; }
   .linha { grid-template-columns: 30px 1fr auto; grid-template-areas: "p n s" "p t t" "p x x"; }
   .linha > :nth-child(1) { grid-area: p; }
