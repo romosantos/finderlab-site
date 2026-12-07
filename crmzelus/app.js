@@ -15,6 +15,7 @@
     ['tentando', 'Tentando contato'],
     ['conversou', 'Conversou'],
     ['demo_marcada', 'Demonstração marcada'],
+    ['proposta_enviada', 'Proposta enviada'],
     ['em_teste', 'Em teste'],
     ['fechou', 'Fechou'],
     ['sem_interesse', 'Sem interesse'],
@@ -29,12 +30,14 @@
     ['conversou', 'Conversou'],
     ['interessado', 'Interessado'],
     ['demo_marcada', 'Marcou demonstração'],
+    ['proposta_enviada', 'Mandou a proposta'],
     ['em_teste', 'Começou o teste'],
     ['fechou', 'Fechou'],
     ['sem_interesse', 'Sem interesse'],
     ['enviado', 'Mensagem enviada'],
     ['voltou', 'E-mail voltou'],
     ['respondeu', 'Respondeu'],
+    ['resposta_automatica', 'Resposta automática'],
     ['outro', 'Outro'],
   ];
   var FAIXAS = [['300', 'Até 300 pets', 99], ['600', 'Até 600 pets', 120], ['1000', 'Até 1.000 pets', 150], ['2000', 'Até 2.000 pets', 220], ['ilimitado', 'Ilimitado', 498]];
@@ -84,7 +87,9 @@
     token: localStorage.getItem('crmzelus_token') || '',
     usuario: null,
     leads: [],
-    aba: 'contatos',
+    aba: 'hoje',
+    soMeus: false,
+    semana: null,
     retPor: '',
     filtro: { q: '', status: '', prio: '', regiao: '', local: '', celular: false, drigo: '', quem: '', res: '' },
     limite: 100,
@@ -205,8 +210,8 @@
 
   function carregar() {
     app.innerHTML = '<div class="carregando">Carregando contatos…</div>';
-    Promise.all([api('/crm-zelus/me'), api('/crm-zelus/leads')])
-      .then(function (r) { st.usuario = r[0]; st.leads = r[1]; if (!st.abriu) { st.abriu = true; if (respostasPendentes().length) st.aba = 'respostas'; } render(); })
+    Promise.all([api('/crm-zelus/me'), api('/crm-zelus/leads'), api('/crm-zelus/fila').catch(function () { return null; })])
+      .then(function (r) { st.usuario = r[0]; st.leads = r[1]; st.semana = r[2] && r[2].semana; render(); })
       .catch(function (err) { if (st.token) app.innerHTML = '<div class="carregando">' + esc(err.message) + '</div>'; });
   }
 
@@ -224,7 +229,7 @@
       nao_atendeu: ['Ligar de novo', 1], caixa_postal: ['Ligar de novo', 1], pediu_retorno: ['Retornar como a clínica pediu', 1],
       enviado: ['Ver se recebeu e responder', 2], conversou: ['Mandar a proposta ou marcar a demonstração', 1],
       interessado: ['Mandar a proposta ou marcar a demonstração', 1], respondeu: ['Mandar a proposta ou marcar a demonstração', 1],
-      demo_marcada: ['Fazer a demonstração', 1], em_teste: ['Acompanhar o teste', 3],
+      demo_marcada: ['Fazer a demonstração', 1], proposta_enviada: ['Cobrar a resposta da proposta', 2], em_teste: ['Acompanhar o teste', 3],
     }[resultado];
     if (ENCERRA[resultado]) return null;
     t = t || ['Tentar de novo', 2];
@@ -234,6 +239,38 @@
     return st.leads.filter(function (l) { return l.resposta_pendente_em; })
       .sort(function (a, b) { return a.resposta_pendente_em < b.resposta_pendente_em ? 1 : -1; });
   }
+  // Fila do dia: mesma regra da API (crm-zelus-fila.ts, que também monta o e-mail das 9h).
+  var GRUPOS_FILA = [
+    ['resposta', 'Responderam e esperam retorno', 'Responder a clínica'],
+    ['teste', 'Em teste', 'Acompanhar o teste'],
+    ['demo', 'Demonstração marcada', 'Fazer a demonstração'],
+    ['proposta', 'Proposta enviada', 'Cobrar a resposta da proposta'],
+    ['conversa', 'Em conversa', 'Mandar a proposta ou marcar a demonstração'],
+    ['tentativa', 'Tentativas de contato', 'Tentar de novo'],
+    ['sem_passo', 'Em conversa sem próximo passo', 'Definir o próximo passo'],
+  ];
+  var GRUPO_POR_STATUS = { em_teste: 'teste', demo_marcada: 'demo', proposta_enviada: 'proposta', conversou: 'conversa', tentando: 'tentativa', nao_contatado: 'tentativa' };
+  var EM_CONVERSA = { conversou: 1, demo_marcada: 1, proposta_enviada: 1, em_teste: 1 };
+  function diasEntre(de, ate) { return Math.round((Date.parse(ate + 'T12:00:00Z') - Date.parse(de + 'T12:00:00Z')) / 86400000); }
+  function montarFila() {
+    var h = hoje(), ordem = {};
+    GRUPOS_FILA.forEach(function (g, i) { ordem[g[0]] = i; });
+    var itens = [];
+    st.leads.forEach(function (l) {
+      if (l.status === 'fechou' || l.status === 'sem_interesse' || l.status === 'descartado') return;
+      var g = null;
+      if (l.resposta_pendente_em) g = 'resposta';
+      else if (l.proximo_em && l.proximo_em <= h) g = GRUPO_POR_STATUS[l.status] || 'tentativa';
+      else if (!l.proximo_em && EM_CONVERSA[l.status]) g = 'sem_passo';
+      if (!g) return;
+      itens.push({ l: l, grupo: g, ord: g === 'resposta' ? l.resposta_pendente_em : (l.proximo_em || '9999'), atraso: l.proximo_em && l.proximo_em < h ? diasEntre(l.proximo_em, h) : 0 });
+    });
+    return itens.sort(function (a, b) {
+      return ordem[a.grupo] - ordem[b.grupo] || (a.ord < b.ord ? -1 : a.ord > b.ord ? 1 : 0) || (b.l.avaliacoes || 0) - (a.l.avaliacoes || 0);
+    });
+  }
+  function filaPendente() { return montarFila().filter(function (i) { return i.grupo !== 'sem_passo'; }).length; }
+
   function abaBadge(rot, n, cls) { return rot + (n ? '<span class="badge' + (cls ? ' ' + cls : '') + '">' + n + '</span>' : ''); }
 
   function retornosPendentes() {
@@ -248,6 +285,7 @@
     app.innerHTML =
       '<div class="topo"><div class="marca">FINDER<span>LAB</span><span class="longo"> · Zelus Vet</span></div>' +
       '<nav class="abas">' +
+      '<button data-aba="hoje" class="' + (st.aba === 'hoje' ? 'on' : '') + '">' + abaBadge('Hoje', filaPendente()) + '</button>' +
       '<button data-aba="respostas" class="' + (st.aba === 'respostas' ? 'on' : '') + '">' + abaBadge('Respostas', nr, 'novo') + '</button>' +
       '<button data-aba="contatos" class="' + (st.aba === 'contatos' ? 'on' : '') + '">Contatos</button>' +
       '<button data-aba="retornos" class="' + (st.aba === 'retornos' ? 'on' : '') + '">Retornos' + (n ? '<span class="badge">' + n + '</span>' : '') + '</button>' +
@@ -263,6 +301,7 @@
     else if (st.aba === 'materiais') materiais();
     else if (st.aba === 'retornos') retornos();
     else if (st.aba === 'respostas') respostas();
+    else if (st.aba === 'hoje') filaHoje();
     else contatos();
     if (st.aberto) abrirFicha(st.aberto);
   }
@@ -456,6 +495,40 @@
       .catch(function (err) { c.innerHTML = '<div class="carregando">' + esc(err.message) + '</div>'; });
   }
 
+  // Aba Hoje: a fila do dia em ordem de prioridade (o mesmo do e-mail das 9h).
+  function filaHoje() {
+    var c = document.getElementById('conteudo');
+    var todos = montarFila();
+    var itens = st.soMeus ? todos.filter(function (i) { return i.l.meu || i.grupo === 'resposta'; }) : todos;
+    var sm = st.semana;
+    var canais = sm && sm.por_canal ? Object.keys(sm.por_canal).map(function (k) { return rotulo(CANAIS, k).toLowerCase().replace('whatsapp', 'WhatsApp') + ' ' + sm.por_canal[k]; }).join(', ') : '';
+    var item = function (i) {
+      var l = i.l, zap = l.celular ? zapLink(l.telefone) : '';
+      var motivo = i.grupo === 'resposta' ? 'Respondeu por ' + (l.resposta_canal === 'email' ? 'e-mail' : 'WhatsApp') + ' · ' + quando(l.resposta_pendente_em)
+        : (l.proximo_passo || GRUPOS_FILA.filter(function (g) { return g[0] === i.grupo; })[0][2]);
+      return '<div class="fila-item g-' + i.grupo + '" data-id="' + esc(l.id) + '">' +
+        '<div class="fi-txt"><div class="nome">' + esc(l.nome) + ' ' + chip(l.status) + '</div>' +
+        '<div class="fi-motivo">' + esc(motivo) + (i.atraso ? ' <span class="atrasado">· atrasado ' + i.atraso + (i.atraso > 1 ? ' dias' : ' dia') + '</span>' : '') + '</div>' +
+        (i.grupo === 'resposta' && l.resposta_trecho ? '<div class="resp-trecho">“' + esc(l.resposta_trecho) + '”</div>' : '') +
+        '<div class="sub">' + esc([l.bairro, l.regiao === 'capital' ? l.zona : l.cidade].filter(Boolean).join(' · ')) + (l.contato_por ? ' · último contato: ' + esc(l.contato_por) : '') + '</div></div>' +
+        '<div class="fi-acoes">' +
+        (l.telefone ? '<a class="btn claro" href="tel:' + esc(digitos(l.telefone)) + '" onclick="event.stopPropagation()">Ligar</a>' : '') +
+        (zap ? '<a class="btn cyan" target="_blank" rel="noopener" href="' + zap + '" onclick="event.stopPropagation()">WhatsApp</a>' : '') +
+        '<button type="button" class="btn cheio">Abrir</button></div></div>';
+    };
+    c.innerHTML = '<h2 class="titulo-aba">Hoje</h2>' +
+      '<p class="sub" style="margin:0 0 12px">O que fazer agora, do mais importante para o menos. Ao registrar a tentativa com o próximo passo, o contato sai daqui.</p>' +
+      (sm ? '<div class="semana"><b>Sua semana:</b> ' + sm.tentativas + ' tentativa' + (sm.tentativas === 1 ? '' : 's') + (canais ? ' (' + esc(canais) + ')' : '') + ' · ' + sm.conversas + ' com conversa</div>' : '') +
+      '<label class="chk" style="display:inline-flex;gap:6px;align-items:center;margin:0 0 6px"><input type="checkbox" id="fMeus"' + (st.soMeus ? ' checked' : '') + '> Só os meus contatos (e as respostas)</label>' +
+      (itens.length ? GRUPOS_FILA.map(function (g) {
+        var lista = itens.filter(function (i) { return i.grupo === g[0]; });
+        if (!lista.length) return '';
+        return '<h3 class="fila-grupo">' + esc(g[1]) + ' <span class="sub">(' + lista.length + ')</span></h3><div class="fila">' + lista.map(item).join('') + '</div>';
+      }).join('') : '<div class="vazio">Nada pendente para hoje. Bom trabalho!</div>');
+    document.getElementById('fMeus').onchange = function (e) { st.soMeus = e.target.checked; filaHoje(); };
+    c.querySelectorAll('.fila-item[data-id]').forEach(function (r) { r.onclick = function () { abrirFicha(r.dataset.id); }; });
+  }
+
   // Respostas que chegaram (e-mail ou WhatsApp) e ninguém tratou ainda.
   function respostas() {
     var lista = respostasPendentes();
@@ -550,7 +623,8 @@
     if (!msgs || !msgs.length) return '';
     return '<section><h3>Conversa no WhatsApp (' + msgs.length + ')</h3><div class="chat">' + msgs.map(function (m) {
       var eu = m.direcao === 'enviada';
-      return '<div class="bolha ' + (eu ? 'drigo' : 'clinica') + '"><div class="autor">' + (eu ? 'Drigo' : esc(l.contato || 'Clínica')) + ' · ' + quando(m.enviada_em) + '</div>' +
+      var marca = m.tipo === 'golpe' ? ' <span class="tag-auto golpe">Golpe</span>' : m.tipo === 'automatica' ? ' <span class="tag-auto">Resposta automática</span>' : '';
+      return '<div class="bolha ' + (eu ? 'drigo' : 'clinica') + (m.tipo ? ' auto' : '') + '"><div class="autor">' + (eu ? 'Drigo' : esc(l.contato || 'Clínica')) + ' · ' + quando(m.enviada_em) + marca + '</div>' +
         '<div class="txt">' + esc(m.texto) + '</div></div>';
     }).join('') + '</div></section>';
   }
@@ -746,7 +820,9 @@
   /** Atualiza a lista atrás da ficha sem fechar a ficha. */
   function refrescarFundo() {
     var ab = st.aberto;
-    if (st.aba === 'retornos') retornos(); else if (st.aba === 'respostas') respostas(); else if (st.aba === 'contatos') atualizarListaOuTudo();
+    if (st.aba === 'retornos') retornos(); else if (st.aba === 'respostas') respostas(); else if (st.aba === 'hoje') filaHoje(); else if (st.aba === 'contatos') atualizarListaOuTudo();
+    var bh = app.querySelector('[data-aba="hoje"]');
+    if (bh) bh.innerHTML = abaBadge('Hoje', filaPendente());
     var b = app.querySelector('[data-aba="retornos"]');
     if (b) b.innerHTML = abaBadge('Retornos', retornosPendentes());
     var br = app.querySelector('[data-aba="respostas"]');
@@ -809,10 +885,11 @@
       var pessoas = {};
       ints.forEach(function (i) {
         var n = i.usuario ? i.usuario.nome : 'Drigo';
-        var p = pessoas[n] = pessoas[n] || { t: 0, conv: 0, demo: 0, fech: 0, ult: '' };
+        var p = pessoas[n] = pessoas[n] || { t: 0, conv: 0, demo: 0, prop: 0, fech: 0, ult: '' };
         p.t++;
         if (['conversou', 'interessado', 'pediu_retorno'].indexOf(i.resultado) >= 0) p.conv++;
         if (i.resultado === 'demo_marcada') p.demo++;
+        if (i.resultado === 'proposta_enviada' || i.status_depois === 'proposta_enviada') p.prop++;
         if (i.resultado === 'fechou') p.fech++;
         if (!p.ult || i.created_at > p.ult) p.ult = i.created_at;
       });
@@ -832,19 +909,21 @@
         kpi(conversas, 'conversas') +
         kpi(respostas, 'respostas por e-mail') +
         kpi(conta('demo_marcada'), 'demonstrações marcadas') +
+        kpi(conta('proposta_enviada'), 'propostas enviadas') +
         kpi(conta('em_teste'), 'em teste') +
         kpi(fechados.length, 'fecharam') +
         kpi(brl(mrr), 'receita mensal fechada') +
         '</div>' +
         '<div class="cards"><div>' +
+        semanasHtml(r.interacoes) +
         '<div class="card"><h3>Tentativas por dia (14 dias)</h3><div class="barras">' + porDia.map(function (p) {
           return '<div><em>' + (p[1] || '') + '</em><i style="height:' + Math.round(p[1] / max * 100) + '%"></i><small>' + dataBr(p[0]) + '</small></div>';
         }).join('') + '</div></div>' +
-        '<div class="card"><h3>Por pessoa</h3><table class="tab"><thead><tr><th>Quem</th><th>Tentativas</th><th>Conversas</th><th>Demos</th><th>Fechou</th><th>Última</th></tr></thead><tbody>' +
+        '<div class="card"><h3>Por pessoa</h3><table class="tab"><thead><tr><th>Quem</th><th>Tentativas</th><th>Conversas</th><th>Demos</th><th>Propostas</th><th>Fechou</th><th>Última</th></tr></thead><tbody>' +
         (Object.keys(pessoas).length ? Object.keys(pessoas).map(function (n) {
           var p = pessoas[n];
-          return '<tr><td>' + esc(n) + '</td><td>' + p.t + '</td><td>' + p.conv + '</td><td>' + p.demo + '</td><td>' + p.fech + '</td><td>' + quando(p.ult) + '</td></tr>';
-        }).join('') : '<tr><td colspan="6" class="sub">Nenhuma tentativa no período.</td></tr>') + '</tbody></table></div>' +
+          return '<tr><td>' + esc(n) + '</td><td>' + p.t + '</td><td>' + p.conv + '</td><td>' + p.demo + '</td><td>' + p.prop + '</td><td>' + p.fech + '</td><td>' + quando(p.ult) + '</td></tr>';
+        }).join('') : '<tr><td colspan="7" class="sub">Nenhuma tentativa no período.</td></tr>') + '</tbody></table></div>' +
         '<div class="card"><h3>Como foram as tentativas</h3><table class="tab"><tbody>' +
         (Object.keys(res).length ? Object.keys(res).sort(function (a, b) { return res[b] - res[a]; }).map(function (k) { return '<tr><td>' + esc(rotulo(RESULTADOS, k)) + '</td><td>' + res[k] + '</td></tr>'; }).join('') : '<tr><td class="sub">Nada ainda.</td></tr>') +
         '</tbody></table></div>' +
@@ -864,6 +943,38 @@
       c.querySelectorAll('[data-d]').forEach(function (b) { b.onclick = function () { st.painelDias = Number(b.dataset.d); painel(); }; });
       c.querySelectorAll('a[data-id]').forEach(function (a) { a.onclick = function () { abrirFicha(a.dataset.id); }; });
     }).catch(function (err) { c.innerHTML = '<div class="carregando">' + esc(err.message) + '</div>'; });
+  }
+  // Painel semanal: cada semana (segunda a domingo) com o que a equipe fez e o que andou no funil.
+  // Demonstração, proposta, teste e fechamento contam clínicas diferentes que chegaram à etapa na semana.
+  function semanasHtml(interacoes) {
+    var seg = function (iso) {
+      var d = new Date(new Date(iso).getTime() - 3 * 3600000); d.setUTCHours(12, 0, 0, 0);
+      d.setUTCDate(d.getUTCDate() - (d.getUTCDay() + 6) % 7); return d.toISOString().slice(0, 10);
+    };
+    var sem = {};
+    var nova = function () { return { t: 0, conv: 0, real: 0, auto: 0, demo: {}, prop: {}, teste: {}, fech: {} }; };
+    interacoes.forEach(function (i) {
+      var k = seg(i.created_at), s = sem[k] = sem[k] || nova();
+      var lead = i.lead && i.lead.id;
+      if (i.usuario || ehDrigo(i)) {
+        if (i.resultado !== 'resposta_automatica' && i.resultado !== 'respondeu') s.t++;
+      }
+      if (i.usuario && ['conversou', 'interessado', 'pediu_retorno', 'demo_marcada', 'proposta_enviada', 'em_teste', 'fechou', 'sem_interesse'].indexOf(i.resultado) >= 0) s.conv++;
+      if (!i.usuario && (i.resultado === 'respondeu' || i.resultado === 'interessado')) s.real++;
+      if (i.resultado === 'resposta_automatica') s.auto++;
+      if (lead && i.status_depois === 'demo_marcada') s.demo[lead] = 1;
+      if (lead && i.status_depois === 'proposta_enviada') s.prop[lead] = 1;
+      if (lead && i.status_depois === 'em_teste') s.teste[lead] = 1;
+      if (lead && i.status_depois === 'fechou') s.fech[lead] = 1;
+    });
+    var ks = Object.keys(sem).sort().reverse().slice(0, 5);
+    var n = function (o) { return Object.keys(o).length; };
+    return '<div class="card"><h3>Semana a semana</h3><table class="tab"><thead><tr><th>Semana</th><th>Tentativas</th><th>Conversas</th><th>Respostas reais</th><th>Automáticas</th><th>Demos</th><th>Propostas</th><th>Testes</th><th>Fechou</th></tr></thead><tbody>' +
+      (ks.length ? ks.map(function (k) {
+        var s = sem[k];
+        return '<tr><td>' + dataBr(k) + '</td><td>' + s.t + '</td><td>' + s.conv + '</td><td>' + s.real + '</td><td>' + s.auto + '</td><td>' + n(s.demo) + '</td><td>' + n(s.prop) + '</td><td>' + n(s.teste) + '</td><td>' + n(s.fech) + '</td></tr>';
+      }).join('') : '<tr><td colspan="9" class="sub">Nada no período.</td></tr>') +
+      '</tbody></table><p class="sub" style="margin:8px 0 0">Semana começa na segunda. A semana mais antiga pode estar incompleta (o painel lê até 30 dias).</p></div>';
   }
   function kpi(v, t) { return '<div class="kpi"><b>' + esc(v) + '</b><span>' + esc(t) + '</span></div>'; }
 
