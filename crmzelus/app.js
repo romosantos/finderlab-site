@@ -81,6 +81,12 @@
       PRECOS + '\n\nSe surgir qualquer dúvida no teste, é só responder este e-mail.\n\n{assinatura}'],
   ];
 
+  var INTENCAO = {
+    quer_preco: 'Quer saber o preço', quer_demonstracao: 'Quer ver a demonstração', quer_testar: 'Quer testar',
+    tem_duvida: 'Tem dúvida', pediu_retorno: 'Pediu retorno', ja_usa_outro_sistema: 'Já usa outro sistema',
+    sem_interesse: 'Sem interesse', outro: 'Resposta',
+  };
+
   var REGIOES = [['capital', 'São Paulo (capital)'], ['grande_sp', 'Grande SP e litoral'], ['outros', 'Pet shops e outros']];
 
   var st = {
@@ -95,6 +101,7 @@
     limite: 100,
     aberto: null,
     painelDias: 30,
+    corrida: null, // fila corrida: { ids: [...], i: n }
   };
 
   var app = document.getElementById('app');
@@ -148,6 +155,52 @@
     var troca = function (t) { return t.replace(/\{(\w+)\}/g, function (a, k) { return vars[k] != null ? vars[k] : a; }); };
     return { assunto: troca(m[2]), texto: troca(m[3]) };
   }
+  // Mensagens prontas de WhatsApp (curtas). {ola} já traz o nome de quem atendeu, se soubermos.
+  // A pessoa pode editar antes de mandar; o envio é sempre dela, pelo próprio WhatsApp.
+  var ZAP_MODELOS = [
+    ['primeiro', 'Primeiro contato', 'Ver se respondeu',
+      '{ola} Aqui é a {eu}, do Zelus Vet. Temos um sistema para clínicas veterinárias com escriba de IA: ele ouve a consulta e entrega o prontuário pronto para o vet revisar. Posso te mostrar em 15 minutos? Também dá para testar 14 dias grátis em zelusvet.com.br.'],
+    ['vetfriday', 'Vet Friday (até 31/12)', 'Ver se respondeu',
+      '{ola} Aqui é a {eu}, do Zelus Vet. Até 31/12 estamos com o Vet Friday: o plano anual sai 12 meses pagando 8, em até 6x sem juros. O sistema tem escriba de IA, app do tutor e leitura de exames, e dá para testar 14 dias grátis em zelusvet.com.br. Posso te mostrar em 15 minutos?'],
+    ['retorno', 'Retorno (sem resposta)', 'Tentar de novo',
+      '{ola} Aqui é a {eu}, do Zelus Vet. Passando para saber se conseguiu ver o que te mandei. Se quiser, faço uma demonstração de 15 minutos no melhor horário para vocês.'],
+    ['conversa', 'Depois da conversa', 'Mandar a proposta ou marcar a demonstração',
+      '{ola} Aqui é a {eu}, do Zelus Vet. Obrigada pela conversa! Qual o melhor dia e horário para eu mostrar o sistema funcionando? São só 15 minutos.'],
+    ['demo', 'Confirmar demonstração', 'Fazer a demonstração',
+      '{ola} Aqui é a {eu}, do Zelus Vet. Passando para confirmar a nossa demonstração. Continua bom para vocês?'],
+    ['proposta', 'Cobrar a proposta', 'Cobrar a resposta da proposta',
+      '{ola} Aqui é a {eu}, do Zelus Vet. Conseguiu ver a proposta? Se ficou alguma dúvida, me fala que eu explico.{vf}'],
+    ['teste', 'Acompanhar o teste', 'Acompanhar o teste',
+      '{ola} Aqui é a {eu}, do Zelus Vet. Como está sendo o teste? Se quiser, te ajudo a configurar a agenda e a usar o escriba nas primeiras consultas.'],
+  ];
+  function primeiroNome(l) { return String(l.contato || '').trim().replace(/^((dra?|sra?|srta|prof|profa)\.?\s+)+/i, '').split(/[\s,(·-]+/)[0]; }
+  function zapChave(l) {
+    var vf = hoje() <= VET_FRIDAY_ATE;
+    if (l.status === 'em_teste') return 'teste';
+    if (l.status === 'demo_marcada') return 'demo';
+    if (l.status === 'proposta_enviada') return 'proposta';
+    if (l.status === 'conversou') return 'conversa';
+    if (!l.tentativas || l.status === 'nao_contatado') return vf ? 'vetfriday' : 'primeiro';
+    return 'retorno';
+  }
+  function zapModelosVisiveis() { return ZAP_MODELOS.filter(function (m) { return m[0] !== 'vetfriday' || hoje() <= VET_FRIDAY_ATE; }); }
+  function zapModelo(chave, l) {
+    var m = ZAP_MODELOS.filter(function (x) { return x[0] === chave; })[0] || ZAP_MODELOS[0];
+    var nome = primeiroNome(l);
+    var vars = {
+      ola: nome ? 'Olá, ' + nome + '!' : 'Olá!',
+      eu: eu().split(' ')[0] || 'equipe',
+      vf: hoje() <= VET_FRIDAY_ATE ? ' Lembrando que até 31/12 o anual sai 12 meses pagando 8.' : '',
+    };
+    return { texto: m[3].replace(/\{(\w+)\}/g, function (a, k) { return vars[k] != null ? vars[k] : a; }), passo: m[2] };
+  }
+  function zapComTexto(tel, texto) { var z = zapLink(tel); return z ? z + '?text=' + encodeURIComponent(texto) : ''; }
+  /** Registra o envio de WhatsApp (canal whatsapp, resultado enviado) com o próximo passo do modelo. */
+  function registrarEnvioZap(l, texto, passo) {
+    var em = maisDiasUteis(hoje(), passo === 'Fazer a demonstração' ? 1 : 2);
+    return api('/crm-zelus/leads/' + l.id + '/interacoes', { method: 'POST', body: { canal: 'whatsapp', resultado: 'enviado', nota: texto, proximo_passo: passo, proximo_em: em } });
+  }
+
   function chip(s) { return '<span class="chip st-' + esc(s) + '">' + esc(rotulo(STATUS, s)) + '</span>'; }
   function proximo(l) {
     if (!l.proximo_em) return '';
@@ -539,11 +592,17 @@
         '<div class="sub">' + esc([l.bairro, l.regiao === 'capital' ? l.zona : l.cidade].concat(l.contato_por ? ['último contato: ' + l.contato_por] : []).filter(Boolean).join(' · ')) + '</div></div>' +
         '<div class="fi-acoes">' +
         (l.telefone ? '<a class="btn claro" href="tel:' + esc(digitos(l.telefone)) + '" onclick="event.stopPropagation()">Ligar</a>' : '') +
-        (zap ? '<a class="btn cyan" target="_blank" rel="noopener" href="' + zap + '" onclick="event.stopPropagation()">WhatsApp</a>' : '') +
-        '<button type="button" class="btn cheio">Abrir</button></div></div>';
+        (zap ? (i.grupo === 'resposta'
+          ? '<a class="btn cyan" target="_blank" rel="noopener" href="' + zap + '" onclick="event.stopPropagation()">WhatsApp</a>'
+          : '<a class="btn cyan" target="_blank" rel="noopener" data-zap="' + esc(l.id) + '" href="' + esc(zapComTexto(l.telefone, zapModelo(zapChave(l), l).texto)) + '" title="Abre o WhatsApp com a mensagem pronta">WhatsApp com mensagem</a>') : '') +
+        '<button type="button" class="btn cheio">Abrir</button></div>' +
+        '<div class="fi-confirma" hidden data-conf="' + esc(l.id) + '">Mandou a mensagem? ' +
+        '<button type="button" class="btn cheio" data-regzap="' + esc(l.id) + '">Sim, registrar</button>' +
+        '<button type="button" class="btn claro" data-naozap="' + esc(l.id) + '">Não mandei</button><span class="erro"></span></div></div>';
     };
-    c.innerHTML = '<h2 class="titulo-aba">Hoje</h2>' +
-      '<p class="sub" style="margin:0 0 12px">O que fazer agora, do mais importante para o menos. Ao registrar a tentativa com o próximo passo, o contato sai daqui.</p>' +
+    c.innerHTML = '<div class="hoje-topo"><h2 class="titulo-aba">Hoje</h2>' +
+      (itens.length ? '<button type="button" class="btn" id="bCorrida">Começar a fila (' + itens.length + ')</button>' : '') + '</div>' +
+      '<p class="sub" style="margin:0 0 12px">O que fazer agora, do mais importante para o menos. Ao registrar a tentativa com o próximo passo, o contato sai daqui. "Começar a fila" abre um contato atrás do outro.</p>' +
       (sm ? '<div class="semana"><b>Sua semana:</b> ' + sm.tentativas + ' tentativa' + (sm.tentativas === 1 ? '' : 's') + (canais ? ' (' + esc(canais) + ')' : '') + ' · ' + sm.conversas + ' com conversa</div>' : '') +
       fp.html +
       (itens.length ? GRUPOS_FILA.map(function (g) {
@@ -552,7 +611,68 @@
         return '<h3 class="fila-grupo">' + esc(g[1]) + ' <span class="sub">(' + lista.length + ')</span></h3><div class="fila">' + lista.map(item).join('') + '</div>';
       }).join('') : '<div class="vazio">Nada pendente para hoje. Bom trabalho!</div>');
     ligarFiltroPessoas(c, filaHoje);
-    c.querySelectorAll('.fila-item[data-id]').forEach(function (r) { r.onclick = function () { abrirFicha(r.dataset.id); }; });
+    c.querySelectorAll('.fila-item[data-id]').forEach(function (r) {
+      r.onclick = function (e) { if (e.target.closest('.fi-confirma')) return; abrirFicha(r.dataset.id); };
+    });
+    var bc = document.getElementById('bCorrida');
+    if (bc) bc.onclick = function () { comecarCorrida(itens.map(function (i) { return i.l.id; })); };
+    var porId = {};
+    itens.forEach(function (i) { porId[i.l.id] = i.l; });
+    c.querySelectorAll('[data-zap]').forEach(function (a) {
+      a.onclick = function (e) {
+        e.stopPropagation();
+        var conf = c.querySelector('[data-conf="' + a.dataset.zap + '"]');
+        if (conf) conf.hidden = false;
+      };
+    });
+    c.querySelectorAll('[data-naozap]').forEach(function (b) {
+      b.onclick = function (e) { e.stopPropagation(); b.parentNode.hidden = true; };
+    });
+    c.querySelectorAll('[data-regzap]').forEach(function (b) {
+      b.onclick = function (e) {
+        e.stopPropagation();
+        var l = porId[b.dataset.regzap]; if (!l) return;
+        var m = zapModelo(zapChave(l), l);
+        b.disabled = true;
+        registrarEnvioZap(l, m.texto, m.passo)
+          .then(function (r) { atualizarLocal(r.lead); refrescarFundo(); })
+          .catch(function (err) { b.disabled = false; b.parentNode.querySelector('.erro').textContent = err.message; });
+      };
+    });
+  }
+
+  // ── fila corrida: abre um contato atrás do outro ───────────────────────
+  function comecarCorrida(ids) {
+    if (!ids.length) return;
+    st.corrida = { ids: ids, i: 0 };
+    abrirFicha(ids[0]);
+  }
+  function sairCorrida() { st.corrida = null; }
+  /** Depois de registrar, abre o próximo da fila (ou fecha, se acabou). */
+  function proximoDaCorrida(idAtual) {
+    var cr = st.corrida;
+    if (!cr || cr.ids[cr.i] !== idAtual) return false;
+    cr.i++;
+    if (cr.i >= cr.ids.length) {
+      st.corrida = null; st.aberto = null;
+      document.getElementById('camada').innerHTML = '';
+      avisar('Fila concluída. Bom trabalho!');
+      return true;
+    }
+    abrirFicha(cr.ids[cr.i]);
+    return true;
+  }
+  function barraCorrida(id) {
+    var cr = st.corrida;
+    if (!cr || cr.ids[cr.i] !== id) return '';
+    return '<div class="corrida"><span><b>Fila do dia:</b> ' + (cr.i + 1) + ' de ' + cr.ids.length + '</span>' +
+      '<button type="button" class="btn claro" id="bPular">Pular</button><button type="button" class="btn claro" id="bSairFila">Sair da fila</button></div>';
+  }
+  function avisar(txt) {
+    var t = document.createElement('div');
+    t.className = 'toast'; t.textContent = txt;
+    document.body.appendChild(t);
+    setTimeout(function () { t.remove(); }, 3500);
   }
 
   // Respostas que chegaram (e-mail ou WhatsApp) e ninguém tratou ainda.
@@ -636,7 +756,7 @@
 
   function ligarFechar() {
     var camada = document.getElementById('camada');
-    var fechar = function () { st.aberto = null; camada.innerHTML = ''; };
+    var fechar = function () { st.aberto = null; sairCorrida(); camada.innerHTML = ''; };
     camada.querySelector('.fundo').onclick = fechar;
     camada.querySelector('.fechar').onclick = fechar;
   }
@@ -678,12 +798,21 @@
       '<button type="button" class="btn cyan" id="bEmail">E-mail</button>' +
       '<a class="btn claro" target="_blank" rel="noopener" href="' + maps + '">Mapa</a>' +
       '</div><button class="fechar" aria-label="Fechar">×</button></header>' +
+      barraCorrida(l.id) +
       (l.resposta_pendente_em
         ? '<section class="aviso-resp"><h3>Resposta nova por ' + (l.resposta_canal === 'email' ? 'e-mail' : 'WhatsApp') + ' · ' + quando(l.resposta_pendente_em) + '</h3>' +
           (l.resposta_trecho ? '<div class="resp-trecho">“' + esc(l.resposta_trecho) + '”</div>' : '') +
           '<p class="sub">Responda e registre a tentativa abaixo, ou marque como tratada se não precisa de ação.</p>' +
-          '<button type="button" class="btn claro" id="bTratada">Marcar como tratada</button></section>'
+          '<div class="resp-botoes"><button type="button" class="btn" id="bIA">Sugerir resposta com IA</button>' +
+          '<button type="button" class="btn claro" id="bTratada">Marcar como tratada</button></div>' +
+          '<div id="iaBox"></div></section>'
         : '') +
+      (zap && !l.resposta_pendente_em ? '<section id="sZap"><h3>Mensagem pronta no WhatsApp</h3>' +
+        '<label for="zModelo">Modelo</label><select id="zModelo">' + opcoes(zapModelosVisiveis().map(function (m) { return [m[0], m[1]]; }), zapChave(l)) + '</select>' +
+        '<textarea id="zTexto" style="min-height:110px"></textarea>' +
+        '<div class="resp-botoes"><a class="btn cyan" id="zAbrir" target="_blank" rel="noopener" href="#">Abrir no WhatsApp</a></div>' +
+        '<div class="fi-confirma" id="zConf" hidden>Mandou a mensagem? <button type="button" class="btn cheio" id="zReg">Sim, registrar</button>' +
+        '<button type="button" class="btn claro" id="zNao">Não mandei</button></div><div class="erro" id="zErro"></div></section>' : '') +
 
       '<section id="sEmail" hidden><h3>Enviar e-mail</h3>' +
       (st.usuario && st.usuario.email
@@ -738,6 +867,92 @@
       '</dl></section></aside>';
     ligarFechar();
 
+    // fila corrida
+    var bPular = document.getElementById('bPular');
+    if (bPular) bPular.onclick = function () { proximoDaCorrida(l.id); };
+    var bSairFila = document.getElementById('bSairFila');
+    if (bSairFila) bSairFila.onclick = function () { sairCorrida(); desenharFicha(l, hist, msgs); };
+    var depoisDeRegistrar = function (r) {
+      atualizarLocal(r.lead); refrescarFundo();
+      if (!proximoDaCorrida(l.id)) desenharFicha(r.lead, r.interacoes, r.mensagens);
+    };
+
+    // WhatsApp com mensagem pronta
+    var zModelo = document.getElementById('zModelo');
+    if (zModelo) {
+      var zTexto = document.getElementById('zTexto'), zAbrir = document.getElementById('zAbrir'), zConf = document.getElementById('zConf');
+      var zPasso = '';
+      var zLink = function () { zAbrir.href = zapComTexto(l.telefone, zTexto.value); };
+      var zAplicar = function () { var m = zapModelo(zModelo.value, l); zTexto.value = m.texto; zPasso = m.passo; zLink(); };
+      zAplicar();
+      zModelo.onchange = zAplicar;
+      zTexto.oninput = zLink;
+      zAbrir.onclick = function () { zConf.hidden = false; };
+      document.getElementById('zNao').onclick = function () { zConf.hidden = true; };
+      document.getElementById('zReg').onclick = function (e) {
+        var b = e.target; b.disabled = true;
+        registrarEnvioZap(l, zTexto.value, zPasso || 'Ver se respondeu').then(depoisDeRegistrar)
+          .catch(function (err) { b.disabled = false; document.getElementById('zErro').textContent = err.message; });
+      };
+    }
+
+    // Rascunho de resposta com IA
+    var bIA = document.getElementById('bIA');
+    if (bIA) bIA.onclick = function () {
+      var box = document.getElementById('iaBox');
+      bIA.disabled = true; bIA.textContent = 'Lendo a conversa…';
+      box.innerHTML = '';
+      api('/crm-zelus/leads/' + l.id + '/rascunho', { method: 'POST' })
+        .then(function (r) {
+          bIA.disabled = false; bIA.textContent = 'Sugerir outra resposta';
+          var ehZap = r.canal === 'whatsapp';
+          box.innerHTML = '<div class="ia">' +
+            '<div class="ia-resumo"><span class="ia-tag">' + esc(INTENCAO[r.intencao] || 'Resposta') + '</span> ' + esc(r.resumo) + '</div>' +
+            '<label for="iaTexto">Rascunho para ' + (ehZap ? 'WhatsApp' : 'e-mail') + ' (revise antes de enviar)</label>' +
+            '<textarea id="iaTexto" style="min-height:' + (ehZap ? 120 : 220) + 'px">' + esc(r.texto) + '</textarea>' +
+            '<p class="sub">Próximo passo sugerido: ' + esc(r.proximo_passo) + ', ' + dataBr(maisDiasUteis(hoje(), r.proximo_em_dias || 0)) + '. Já deixei preenchido no registro abaixo.</p>' +
+            '<div class="resp-botoes">' +
+            (ehZap && zap ? '<a class="btn cyan" id="iaZap" target="_blank" rel="noopener" href="#">Abrir no WhatsApp</a>' : '') +
+            (!ehZap ? '<button type="button" class="btn cyan" id="iaEmail">Usar no e-mail</button>' : '') +
+            '<button type="button" class="btn claro" id="iaCopiar">Copiar</button></div></div>';
+          var iaTexto = document.getElementById('iaTexto');
+          var em = maisDiasUteis(hoje(), r.proximo_em_dias || 0);
+          if (!passoMexido) { iPasso.value = r.proximo_passo; iData.value = em; }
+          var iaZap = document.getElementById('iaZap');
+          if (iaZap) {
+            var atual = function () { iaZap.href = zapComTexto(l.telefone, iaTexto.value); };
+            atual(); iaTexto.oninput = atual;
+            iaZap.onclick = function () {
+              // depois de mandar, é só clicar em Registrar: canal e resultado já ficam certos
+              canal = 'whatsapp';
+              camada.querySelectorAll('#canais button').forEach(function (x) { x.classList.toggle('on', x.dataset.c === 'whatsapp'); });
+              iRes.value = 'conversou';
+              document.getElementById('iNota').value = 'Respondi: ' + iaTexto.value;
+            };
+          }
+          var iaEmail = document.getElementById('iaEmail');
+          if (iaEmail) iaEmail.onclick = function () {
+            var sE = document.getElementById('sEmail');
+            sE.hidden = false;
+            var mA = document.getElementById('mAssunto'), mT = document.getElementById('mTexto');
+            if (mA && mT) {
+              if (r.assunto) mA.value = r.assunto;
+              mT.value = iaTexto.value;
+              document.getElementById('mPasso').value = r.proximo_passo;
+              document.getElementById('mData').value = em;
+            }
+            sE.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          };
+          document.getElementById('iaCopiar').onclick = function (ev) {
+            var b = ev.target;
+            (navigator.clipboard ? navigator.clipboard.writeText(iaTexto.value) : Promise.reject())
+              .then(function () { b.textContent = 'Copiado!'; setTimeout(function () { b.textContent = 'Copiar'; }, 1800); })
+              .catch(function () { iaTexto.select(); });
+          };
+        })
+        .catch(function (err) { bIA.disabled = false; bIA.textContent = 'Sugerir resposta com IA'; box.innerHTML = '<div class="erro">' + esc(err.message) + '</div>'; });
+    };
+
     camada.querySelectorAll('#canais button').forEach(function (b) {
       b.onclick = function () {
         canal = b.dataset.c;
@@ -760,7 +975,7 @@
     sugerirPasso();
     var bTratada = document.getElementById('bTratada');
     if (bTratada) bTratada.onclick = function () {
-      marcarTratada(l.id, bTratada).then(function () { l.resposta_pendente_em = null; desenharFicha(l, hist, msgs); });
+      marcarTratada(l.id, bTratada).then(function () { l.resposta_pendente_em = null; if (!proximoDaCorrida(l.id)) desenharFicha(l, hist, msgs); });
     };
 
     var sEmail = document.getElementById('sEmail');
@@ -792,7 +1007,7 @@
         if (!confirm('Enviar este e-mail para ' + body.para + '?')) return;
         b.disabled = true; b.textContent = 'Enviando…'; erro.textContent = '';
         api('/crm-zelus/leads/' + l.id + '/email', { method: 'POST', body: body })
-          .then(function (r) { atualizarLocal(r.lead); refrescarFundo(); desenharFicha(r.lead, r.interacoes, r.mensagens); })
+          .then(depoisDeRegistrar)
           .catch(function (err) { b.disabled = false; b.textContent = 'Enviar e-mail'; erro.textContent = err.message; });
       };
     }
@@ -819,7 +1034,7 @@
         return;
       }
       api('/crm-zelus/leads/' + l.id + '/interacoes', { method: 'POST', body: body })
-        .then(function (r) { atualizarLocal(r.lead); refrescarFundo(); desenharFicha(r.lead, r.interacoes, r.mensagens); })
+        .then(depoisDeRegistrar)
         .catch(function (err) { b.disabled = false; document.getElementById('iErro').textContent = err.message; });
     };
 
