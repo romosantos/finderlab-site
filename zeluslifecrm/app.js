@@ -124,7 +124,7 @@
     filaPor: localStorage.getItem('zeluslife_fila_por') || '',
     semana: null,
     retPor: '',
-    filtro: { q: '', status: '', prio: '', regiao: '', local: '', celular: false, tipo: '', quem: '', res: '' },
+    filtro: { q: '', status: '', prio: '', regiao: '', local: '', celular: false, tipo: '', quem: '', res: '', pessoas: [] },
     limite: 100,
     aberto: null,
     painelDias: 30,
@@ -410,6 +410,7 @@
       if (f.quem === 'pendente' && !l.resposta_pendente_em) return false;
       if (f.quem === 'sem' && l.contato_por) return false;
       if (f.quem && f.quem.indexOf('p:') === 0 && l.contato_por !== f.quem.slice(2)) return false;
+      if (f.pessoas.length && f.pessoas.indexOf(l.contato_por || '·') < 0) return false;
       if (f.res && f.res.indexOf('c:') === 0 && l.ult_canal !== f.res.slice(2)) return false;
       if (f.res && f.res.indexOf('r:') === 0 && l.ult_resultado !== f.res.slice(2)) return false;
       if (q) {
@@ -424,6 +425,44 @@
     var s = {};
     st.leads.forEach(function (l) { if (l.contato_por) s[l.contato_por] = 1; });
     return Object.keys(s).sort(function (a, b) { return a.localeCompare(b, 'pt-BR'); });
+  }
+  // Uma cor por pessoa (mesma cor nos Contatos, no Hoje, nas Respostas e nos Retornos).
+  // [fundo claro, borda, texto, forte]
+  var CORES = [
+    ['#E8F1FF', '#9CC0F5', '#1D4F91', '#2563EB'], ['#FDECF3', '#F2A7C7', '#9D1C55', '#DB2777'],
+    ['#E7F8EE', '#93DDB1', '#146C3B', '#16A34A'], ['#FFF3E0', '#F8C27A', '#8A4B00', '#EA8A00'],
+    ['#F2EDFF', '#C3B1F7', '#4B2F96', '#7C3AED'], ['#E3F7F8', '#86D6DB', '#0E5F66', '#0891B2'],
+    ['#FDEDEA', '#F4AA9C', '#8F2A17', '#DC4A26'], ['#F3F6E3', '#C6D57C', '#4C5A0C', '#65A30D'],
+    ['#EEF0F4', '#B7BFCC', '#374151', '#4B5563'], ['#FFF7D6', '#EBD27A', '#6B5300', '#CA9A04'],
+  ];
+  var SEM_REGISTRO = ['#F3F4F6', '#D1D5DB', '#6B7280', '#6B7280'];
+  function corPessoa(nome) {
+    if (!nome || nome === 'Sem registro') return SEM_REGISTRO;
+    if (!corPessoa.cache || corPessoa.cache.n !== st.leads.length) corPessoa.cache = { n: st.leads.length, lista: pessoasContato() };
+    var lista = corPessoa.cache.lista, i = lista.indexOf(nome);
+    if (i < 0) { i = 0; for (var k = 0; k < nome.length; k++) i = (i * 31 + nome.charCodeAt(k)) >>> 0; }
+    return CORES[i % CORES.length];
+  }
+  function estiloPessoa(nome, ligado) {
+    var c = corPessoa(nome);
+    return ligado ? 'background:' + c[3] + ';border-color:' + c[3] + ';color:#fff' : 'background:' + c[0] + ';border-color:' + c[1] + ';color:' + c[2];
+  }
+  function tagPessoa(nome) {
+    if (!nome) return '';
+    var c = corPessoa(nome);
+    return ' <span class="tag-pessoa" style="background:' + c[0] + ';color:' + c[2] + '">' + esc(nome) + '</span>';
+  }
+  /** Pílulas de pessoa nos Contatos: clique liga e desliga; dá para ver várias pessoas juntas. */
+  function pilulasContatos() {
+    var f = st.filtro, cont = {}, sem = 0;
+    st.leads.forEach(function (l) { if (l.contato_por) cont[l.contato_por] = (cont[l.contato_por] || 0) + 1; else sem++; });
+    var p = function (val, rot, n) {
+      var on = f.pessoas.indexOf(val) >= 0;
+      return '<button type="button" data-pes="' + esc(val) + '" class="' + (on ? 'on' : '') + '" style="' + estiloPessoa(val === '·' ? 'Sem registro' : val, on) + '">' +
+        '<i class="ponto" style="background:' + (on ? '#fff' : corPessoa(val === '·' ? 'Sem registro' : val)[3]) + '"></i>' + esc(rot) + ' <span class="n">' + n + '</span></button>';
+    };
+    return '<div class="ret-por pessoas"><button type="button" data-pes="" class="' + (f.pessoas.length ? '' : 'on') + '">Todos</button>' +
+      pessoasContato().map(function (n) { return p(n, n, cont[n]); }).join('') + p('·', 'Ninguém contatou', sem) + '</div>';
   }
 
   function locais() {
@@ -443,7 +482,7 @@
       : '<span class="sub">sem telefone</span>';
     return '<div class="linha" data-id="' + esc(l.id) + '">' +
       '<div><span class="prio ' + esc(l.prioridade || 'C') + '">' + esc(l.prioridade || '·') + '</span></div>' +
-      '<div><div class="nome">' + esc(l.nome) + (l.resposta_pendente_em ? ' <span class="tag-nova">Resposta nova</span>' : '') + '</div><div class="sub">' + esc([l.bairro, l.regiao === 'capital' ? l.zona : l.cidade].filter(Boolean).join(' · ')) +
+      '<div><div class="nome">' + esc(l.nome) + tagPessoa(l.contato_por) + (l.resposta_pendente_em ? ' <span class="tag-nova">Resposta nova</span>' : '') + '</div><div class="sub">' + esc([l.bairro, l.regiao === 'capital' ? l.zona : l.cidade].filter(Boolean).join(' · ')) +
       (l.nota ? ' · ★ ' + esc(l.nota) + ' (' + esc(l.avaliacoes || 0) + ')' : '') + '</div></div>' +
       '<div class="tel">' + tel + '</div>' +
       '<div>' + chip(l.status) + '</div>' +
@@ -466,7 +505,7 @@
       '<select id="fRegiao">' + opcoes(REGIOES, f.regiao, 'Todas as regiões') + '</select>' +
       '<select id="fLocal">' + opcoes(locais(), f.local, 'Zona ou cidade') + '</select>' +
       '<select id="fStatus">' + opcoes(STATUS, f.status, 'Todos os status') + '</select>' +
-      '<select id="fQuem">' + opcoes([['meus', 'Meus contatos'], ['pendente', 'Com resposta nova'], ['sem', 'Ninguém contatou ainda']].concat(pessoasContato().map(function (p) { return ['p:' + p, 'Último contato: ' + p]; })), f.quem, 'Quem contatou: todos') + '</select>' +
+      '<select id="fQuem">' + opcoes([['meus', 'Meus contatos'], ['pendente', 'Com resposta nova']], f.quem, 'Meus e respostas: todos') + '</select>' +
       '<select id="fRes">' + opcoes(CANAIS.filter(function (x) { return x[0] !== 'outro'; }).map(function (x) { return ['c:' + x[0], 'Última tentativa: ' + (x[1] === 'WhatsApp' ? x[1] : x[1].toLowerCase())]; })
         .concat(RESULTADOS.map(function (x) { return ['r:' + x[0], 'Resultado: ' + x[1]]; })), f.res, 'Canal e resultado: todos') + '</select>' +
       '<label class="chk"><input type="checkbox" id="fCel"' + (f.celular ? ' checked' : '') + '> Com WhatsApp</label>' +
@@ -474,6 +513,7 @@
       '<div class="resumo">' + STATUS.map(function (s) {
         return porStatus[s[0]] ? '<button data-st="' + s[0] + '" class="' + (f.status === s[0] ? 'on' : '') + '">' + esc(s[1]) + ': ' + porStatus[s[0]] + '</button>' : '';
       }).join('') + '<button id="bNovo">+ Novo contato</button></div>' +
+      pilulasContatos() +
       '<p class="contagem">' + lista.length + ' contato(s)</p>' +
       '<div class="lista"><div class="linha cab"><div></div><div>Contato</div><div>Telefone</div><div>Status</div><div>Próximo passo</div><div>Última tentativa</div></div>' +
       (lista.length ? lista.slice(0, st.limite).map(linhaHtml).join('') : '<div class="vazio">Nenhum contato com esses filtros.</div>') +
@@ -490,6 +530,13 @@
     document.getElementById('fQuem').onchange = function (e) { f.quem = e.target.value; st.limite = 100; contatos(); };
     document.getElementById('fRes').onchange = function (e) { f.res = e.target.value; st.limite = 100; contatos(); };
     c.querySelectorAll('[data-st]').forEach(function (b) { b.onclick = function () { f.status = f.status === b.dataset.st ? '' : b.dataset.st; contatos(); }; });
+    c.querySelectorAll('[data-pes]').forEach(function (b) {
+      b.onclick = function () {
+        var v = b.dataset.pes, i = f.pessoas.indexOf(v);
+        if (!v) f.pessoas = []; else if (i >= 0) f.pessoas.splice(i, 1); else f.pessoas.push(v);
+        st.limite = 100; contatos();
+      };
+    });
     document.getElementById('bNovo').onclick = novaClinica;
     var bm = document.getElementById('bMais');
     if (bm) bm.onclick = function () { st.limite += 200; contatos(); };
@@ -626,7 +673,9 @@
     });
     var atual = st.filaPor && cont[st.filaPor] ? st.filaPor : '';
     var pilula = function (val, rot, n) {
-      return '<button type="button" data-fpor="' + esc(val) + '" class="' + (atual === val ? 'on' : '') + (val === 'Drigo' ? ' drigo' : '') + '">' + esc(rot) + ' <span class="n">' + n + '</span></button>';
+      var on = atual === val;
+      return '<button type="button" data-fpor="' + esc(val) + '" class="' + (on ? 'on' : '') + '"' + (val ? ' style="' + estiloPessoa(val, on) + '"' : '') + '>' +
+        (val ? '<i class="ponto" style="background:' + (on ? '#fff' : corPessoa(val)[3]) + '"></i>' : '') + esc(rot) + ' <span class="n">' + n + '</span></button>';
     };
     return {
       lista: atual ? lista.filter(function (x) { return quem(x) === atual; }) : lista,
@@ -791,7 +840,9 @@
     var lista = st.retPor ? ativos.filter(function (l) { return quem(l) === st.retPor; }) : ativos;
     var pendTodos = ativos.filter(function (l) { return l.proximo_em <= h; }).length;
     var aba = function (val, rot, n, pend) {
-      return '<button type="button" data-por="' + esc(val) + '" class="' + (st.retPor === val ? 'on' : '') + (val === 'Drigo' ? ' drigo' : '') + '">' + esc(rot) +
+      var on = st.retPor === val;
+      return '<button type="button" data-por="' + esc(val) + '" class="' + (on ? 'on' : '') + '"' + (val ? ' style="' + estiloPessoa(val, on) + '"' : '') + '>' +
+        (val ? '<i class="ponto" style="background:' + (on ? '#fff' : corPessoa(val)[3]) + '"></i>' : '') + esc(rot) +
         ' <span class="n">' + n + '</span>' + (pend ? '<span class="pend" title="Atrasados ou para hoje">' + pend + '</span>' : '') + '</button>';
     };
     var grupos = [
