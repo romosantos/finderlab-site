@@ -1219,7 +1219,7 @@
         var s = sem[k];
         return '<tr><td>' + dataBr(k) + '</td><td>' + s.t + '</td><td>' + s.conv + '</td><td>' + s.real + '</td><td>' + s.auto + '</td><td>' + n(s.demo) + '</td><td>' + n(s.prop) + '</td><td>' + n(s.teste) + '</td><td>' + n(s.fech) + '</td></tr>';
       }).join('') : '<tr><td colspan="9" class="sub">Nada no período.</td></tr>') +
-      '</tbody></table><p class="sub" style="margin:8px 0 0">Semana começa na segunda. A semana mais antiga pode estar incompleta (o painel lê até 30 dias).</p></div>';
+      '</tbody></table><p class="sub" style="margin:8px 0 0">Semana começa na segunda. A semana mais antiga pode estar incompleta (o painel lê até 90 dias).</p></div>';
   }
   function kpi(v, t) { return '<div class="kpi"><b>' + esc(v) + '</b><span>' + esc(t) + '</span></div>'; }
 
