@@ -1,5 +1,5 @@
 /* Mini CRM da prospecção do Zelus Vet · finderlab.com.br/crmzelus
- * A Tatiana registra cada ligação; o Rodrigo acompanha no Painel.
+ * Aba Funil: o quadro das etapas. Aba Hoje: a fila do dia. Painel: os números.
  * Dados na API do Zelus (/v1/crm-zelus), login próprio por usuário e senha. */
 (function () {
   'use strict';
@@ -14,6 +14,7 @@
     ['nao_contatado', 'Não contatado'],
     ['tentando', 'Tentando contato'],
     ['conversou', 'Conversou'],
+    ['interessado', 'Interessada'],
     ['demo_marcada', 'Demonstração marcada'],
     ['proposta_enviada', 'Proposta enviada'],
     ['em_teste', 'Em teste'],
@@ -40,16 +41,17 @@
     ['resposta_automatica', 'Resposta automática'],
     ['outro', 'Outro'],
   ];
-  var FAIXAS = [['300', 'Até 300 pets', 99], ['600', 'Até 600 pets', 120], ['1000', 'Até 1.000 pets', 150], ['2000', 'Até 2.000 pets', 220], ['ilimitado', 'Ilimitado', 498]];
+  // Planos do Zelus Vet desde 18/12/2026 (pets ilimitados em todos). Anual = 10 mensalidades.
+  var FAIXAS = [['autonomo', 'Autônomo', 89], ['essencial', 'Essencial', 179], ['profissional', 'Profissional', 279], ['completo', 'Completo', 399]];
   // Modelos de e-mail. {saudacao}, {clinica} e a assinatura entram sozinhos;
   // a pessoa pode editar tudo antes de enviar.
-  var PRECOS = 'Depois do teste, o preço segue o número de pets cadastrados na clínica: até 300 pets R$ 99 por mês, até 600 R$ 120, até 1.000 R$ 150, até 2.000 R$ 220 e ilimitado R$ 498. No anual, são 12 meses pelo preço de 10, em até 6x sem juros no cartão.';
+  var PRECOS = 'Depois do teste, são quatro planos, todos com pets ilimitados: Autônomo R$ 89 por mês, Essencial R$ 179, Profissional R$ 279 e Completo R$ 399. No anual, são 12 meses pelo preço de 10, em até 6x sem juros no cartão.';
   // Vet Friday: anual por 8 mensalidades, só até 31/12/2026.
   var VET_FRIDAY_ATE = '2026-12-31';
   var MODELOS = [
     ['branco', 'Em branco', '', '{saudacao}\n\n\n\n{assinatura}'],
     ['vetfriday', 'Vet Friday (até 31/12)', 'Vet Friday: 12 meses de Zelus Vet pagando 8',
-      '{saudacao}\n\nSou a {eu}, do Zelus Vet. Neste fim de ano estamos com o Vet Friday, e acho que vale a pena para a {clinica}.\n\n' +
+      '{saudacao}\n\nAqui é {eu}, do Zelus Vet. Neste fim de ano estamos com o Vet Friday, e acho que vale a pena para a {clinica}.\n\n' +
       'O Zelus Vet é um sistema para clínicas veterinárias com prontuário, agenda, exames, receitas e financeiro, e com três diferenciais:\n' +
       '- Escriba de IA: ouve a consulta e entrega anamnese e prontuário prontos para o vet revisar e aprovar. No nosso piloto, foram 8 a 10 minutos a menos por consulta.\n' +
       '- App do tutor: resumo da consulta, receita e lembretes de remédio e vacina. As consultas só para tirar dúvida caíram 30%.\n' +
@@ -58,7 +60,7 @@
       'Antes de pagar qualquer coisa, dá para testar 14 dias grátis com tudo liberado: zelusvet.com.br. Se preferir, marco uma demonstração de 30 minutos no horário de vocês.\n\n' +
       'Se não fizer sentido para vocês, é só responder este e-mail que eu não envio mais nada.\n\n{assinatura}'],
     ['primeiro', 'Primeiro contato', 'Menos tempo no prontuário na {clinica}',
-      '{saudacao}\n\nSou a {eu}, do Zelus Vet. Escrevo porque a {clinica} é bem avaliada, e acho que o que construímos pode ajudar o dia a dia de vocês.\n\n' +
+      '{saudacao}\n\nAqui é {eu}, do Zelus Vet. Escrevo porque a {clinica} é bem avaliada, e acho que o que construímos pode ajudar o dia a dia de vocês.\n\n' +
       'O Zelus Vet é um sistema para clínicas veterinárias com três coisas principais:\n' +
       '- Escriba de IA: ouve a consulta, separa o que é clínico e monta anamnese e prontuário para o vet revisar e aprovar.\n' +
       '- App do tutor: o tutor recebe o resumo da consulta, a receita e os lembretes de medicação, e sobe exames que já aparecem para a clínica.\n' +
@@ -67,7 +69,7 @@
       'Dá para testar 14 dias de graça, com tudo liberado: zelusvet.com.br. Se preferir, marco uma demonstração de 30 minutos no horário de vocês.\n\n' +
       'Se não fizer sentido para vocês, é só responder este e-mail que eu não envio mais nada.\n\n{assinatura}'],
     ['ligacao', 'Depois da ligação', 'Zelus Vet: o que conversamos',
-      '{saudacao}\n\nObrigada pela conversa de hoje. Como combinamos, mando um resumo do Zelus Vet.\n\n' +
+      '{saudacao}\n\nAgradeço a conversa de hoje. Como combinamos, mando um resumo do Zelus Vet.\n\n' +
       '- Escriba de IA: ouve a consulta e entrega anamnese e prontuário prontos para o vet revisar e aprovar. No nosso piloto, foram 8 a 10 minutos a menos por consulta.\n' +
       '- App do tutor: resumo da consulta, receita e lembretes de medicação, o que diminui as mensagens e ligações para a clínica.\n' +
       '- Leitura de exames: os resultados viram uma linha do tempo de cada paciente.\n\n' +
@@ -76,8 +78,8 @@
     ['retorno', 'Retorno (sem resposta)', 'Zelus Vet para a {clinica}',
       '{saudacao}\n\nPassando só para não deixar meu último e-mail perdido. Dá para testar o Zelus Vet 14 dias de graça, com tudo liberado e sem compromisso: zelusvet.com.br\n\n' +
       'Se preferir, faço uma demonstração de 30 minutos no horário que for melhor para vocês. E se não for o momento, tudo bem também.\n\n{assinatura}'],
-    ['demo', 'Depois da demonstração', 'Obrigada pela demonstração',
-      '{saudacao}\n\nObrigada pelo tempo na demonstração de hoje. Para começar os 14 dias grátis, é só criar a conta da clínica em zelusvet.com.br, com tudo liberado.\n\n' +
+    ['demo', 'Depois da demonstração', 'Sobre a nossa demonstração',
+      '{saudacao}\n\nAgradeço o tempo na demonstração de hoje. Para começar os 14 dias grátis, é só criar a conta da clínica em zelusvet.com.br, com tudo liberado.\n\n' +
       PRECOS + '\n\nSe surgir qualquer dúvida no teste, é só responder este e-mail.\n\n{assinatura}'],
   ];
 
@@ -93,7 +95,10 @@
     token: localStorage.getItem('crmzelus_token') || '',
     usuario: null,
     leads: [],
-    aba: 'hoje',
+    aba: 'funil',
+    funil: { q: '', prio: '', regiao: '', alerta: '', mais: {} },
+    meta: Number(localStorage.getItem('crmzelus_meta')) || 15,
+    filaToda: false,
     filaPor: localStorage.getItem('crmzelus_fila_por') || '',
     semana: null,
     retPor: '',
@@ -142,6 +147,9 @@
     if (d.length <= 11) d = '55' + d;
     return 'https://wa.me/' + d;
   }
+  // Quando o próximo passo traz um número ("Mandar WhatsApp para a Dra. Ana: 11999998888"), é para ele que a mensagem vai.
+  function numeroDoPasso(l) { var m = String(l.proximo_passo || '').match(/(?:^|\D)(\d{10,11})(?!\d)/); return m ? m[1] : ''; }
+  function zapNumero(l) { return numeroDoPasso(l) || (l.celular ? l.telefone : ''); }
   function eu() { var u = st.usuario || {}; return String(u.email_nome || u.nome || '').split(/ [/-] /)[0].trim(); }
   function preencherModelo(chave, l) {
     var m = MODELOS.filter(function (x) { return x[0] === chave; })[0] || MODELOS[0];
@@ -159,27 +167,30 @@
   // A pessoa pode editar antes de mandar; o envio é sempre dela, pelo próprio WhatsApp.
   var ZAP_MODELOS = [
     ['primeiro', 'Primeiro contato', 'Ver se respondeu',
-      '{ola} Aqui é a {eu}, do Zelus Vet. Temos um sistema para clínicas veterinárias com escriba de IA: ele ouve a consulta e entrega o prontuário pronto para o vet revisar. Posso te mostrar em 30 minutos? Também dá para testar 14 dias grátis em zelusvet.com.br.'],
+      '{ola} Aqui é {eu}, do Zelus Vet. Temos um sistema para clínicas veterinárias com escriba de IA: ele ouve a consulta e entrega o prontuário pronto para o vet revisar. Posso te mostrar em 30 minutos? Também dá para testar 14 dias grátis em zelusvet.com.br.'],
     ['vetfriday', 'Vet Friday (até 31/12)', 'Ver se respondeu',
-      '{ola} Aqui é a {eu}, do Zelus Vet. Até 31/12 estamos com o Vet Friday: o plano anual sai 12 meses pagando 8, em até 6x sem juros. O sistema tem escriba de IA, app do tutor e leitura de exames, e dá para testar 14 dias grátis em zelusvet.com.br. Posso te mostrar em 30 minutos?'],
+      '{ola} Aqui é {eu}, do Zelus Vet. Até 31/12 estamos com o Vet Friday: o plano anual sai 12 meses pagando 8, em até 6x sem juros. O sistema tem escriba de IA, app do tutor e leitura de exames, e dá para testar 14 dias grátis em zelusvet.com.br. Posso te mostrar em 30 minutos?'],
+    ['pedido', 'A equipe pediu para mandar', 'Ver se respondeu',
+      '{ola} Aqui é {eu}, do Zelus Vet. Falamos com a equipe da {clinica} e pediram para mandar por aqui. O Zelus Vet é um sistema para clínicas com escriba de IA: ele ouve a consulta e entrega o prontuário pronto para o vet revisar. Posso te mostrar em 30 minutos? Também dá para testar 14 dias grátis em zelusvet.com.br.'],
     ['retorno', 'Retorno (sem resposta)', 'Tentar de novo',
-      '{ola} Aqui é a {eu}, do Zelus Vet. Passando para saber se conseguiu ver o que te mandei. Se quiser, faço uma demonstração de 30 minutos no melhor horário para vocês.'],
+      '{ola} Aqui é {eu}, do Zelus Vet. Passando para saber se conseguiu ver o que te mandei. Se quiser, faço uma demonstração de 30 minutos no melhor horário para vocês.'],
     ['conversa', 'Depois da conversa', 'Mandar a proposta ou marcar a demonstração',
-      '{ola} Aqui é a {eu}, do Zelus Vet. Obrigada pela conversa! Qual o melhor dia e horário para eu mostrar o sistema funcionando? São 30 minutos.'],
+      '{ola} Aqui é {eu}, do Zelus Vet. Agradeço a conversa! Qual o melhor dia e horário para eu mostrar o sistema funcionando? São 30 minutos.'],
     ['demo', 'Confirmar demonstração', 'Fazer a demonstração',
-      '{ola} Aqui é a {eu}, do Zelus Vet. Passando para confirmar a nossa demonstração. Continua bom para vocês?'],
+      '{ola} Aqui é {eu}, do Zelus Vet. Passando para confirmar a nossa demonstração. Continua bom para vocês?'],
     ['proposta', 'Cobrar a proposta', 'Cobrar a resposta da proposta',
-      '{ola} Aqui é a {eu}, do Zelus Vet. Conseguiu ver a proposta? Se ficou alguma dúvida, me fala que eu explico.{vf}'],
+      '{ola} Aqui é {eu}, do Zelus Vet. Conseguiu ver a proposta? Se ficou alguma dúvida, me fala que eu explico.{vf}'],
     ['teste', 'Acompanhar o teste', 'Acompanhar o teste',
-      '{ola} Aqui é a {eu}, do Zelus Vet. Como está sendo o teste? Se quiser, te ajudo a configurar a agenda e a usar o escriba nas primeiras consultas.'],
+      '{ola} Aqui é {eu}, do Zelus Vet. Como está sendo o teste? Se quiser, te ajudo a configurar a agenda e a usar o escriba nas primeiras consultas.'],
   ];
   function primeiroNome(l) { return String(l.contato || '').trim().replace(/^((dra?|sra?|srta|prof|profa)\.?\s+)+/i, '').split(/[\s,(·-]+/)[0]; }
   function zapChave(l) {
     var vf = hoje() <= VET_FRIDAY_ATE;
+    if (numeroDoPasso(l)) return 'pedido';
     if (l.status === 'em_teste') return 'teste';
     if (l.status === 'demo_marcada') return 'demo';
     if (l.status === 'proposta_enviada') return 'proposta';
-    if (l.status === 'conversou') return 'conversa';
+    if (l.status === 'conversou' || l.status === 'interessado') return 'conversa';
     if (!l.tentativas || l.status === 'nao_contatado') return vf ? 'vetfriday' : 'primeiro';
     return 'retorno';
   }
@@ -189,7 +200,8 @@
     var nome = primeiroNome(l);
     var vars = {
       ola: nome ? 'Olá, ' + nome + '!' : 'Olá!',
-      eu: eu().split(' ')[0] || 'equipe',
+      eu: String((st.usuario || {}).nome || '').split(/[ \/-]/)[0] || 'equipe', // no WhatsApp quem fala é quem está logado
+      clinica: l.nome,
       vf: hoje() <= VET_FRIDAY_ATE ? ' Lembrando que até 31/12 o anual sai 12 meses pagando 8.' : '',
     };
     return { texto: m[3].replace(/\{(\w+)\}/g, function (a, k) { return vars[k] != null ? vars[k] : a; }), passo: m[2] };
@@ -298,12 +310,13 @@
     ['teste', 'Em teste', 'Acompanhar o teste'],
     ['demo', 'Demonstração marcada', 'Fazer a demonstração'],
     ['proposta', 'Proposta enviada', 'Cobrar a resposta da proposta'],
+    ['interesse', 'Mostraram interesse', 'Marcar a demonstração'],
     ['conversa', 'Em conversa', 'Mandar a proposta ou marcar a demonstração'],
     ['tentativa', 'Tentativas de contato', 'Tentar de novo'],
     ['sem_passo', 'Em conversa sem próximo passo', 'Definir o próximo passo'],
   ];
-  var GRUPO_POR_STATUS = { em_teste: 'teste', demo_marcada: 'demo', proposta_enviada: 'proposta', conversou: 'conversa', tentando: 'tentativa', nao_contatado: 'tentativa' };
-  var EM_CONVERSA = { conversou: 1, demo_marcada: 1, proposta_enviada: 1, em_teste: 1 };
+  var GRUPO_POR_STATUS = { em_teste: 'teste', demo_marcada: 'demo', proposta_enviada: 'proposta', interessado: 'interesse', conversou: 'conversa', tentando: 'tentativa', nao_contatado: 'tentativa' };
+  var EM_CONVERSA = { conversou: 1, interessado: 1, demo_marcada: 1, proposta_enviada: 1, em_teste: 1 };
   function diasEntre(de, ate) { return Math.round((Date.parse(ate + 'T12:00:00Z') - Date.parse(de + 'T12:00:00Z')) / 86400000); }
   function montarFila() {
     var h = hoje(), ordem = {};
@@ -319,10 +332,28 @@
       itens.push({ l: l, grupo: g, ord: g === 'resposta' ? l.resposta_pendente_em : (l.proximo_em || '9999'), atraso: l.proximo_em && l.proximo_em < h ? diasEntre(l.proximo_em, h) : 0 });
     });
     return itens.sort(function (a, b) {
-      return ordem[a.grupo] - ordem[b.grupo] || (a.ord < b.ord ? -1 : a.ord > b.ord ? 1 : 0) || (b.l.avaliacoes || 0) - (a.l.avaliacoes || 0);
+      return ordem[a.grupo] - ordem[b.grupo] || (a.ord < b.ord ? -1 : a.ord > b.ord ? 1 : 0) || ordemPrio(a.l) - ordemPrio(b.l) || (b.l.avaliacoes || 0) - (a.l.avaliacoes || 0);
     });
   }
-  function filaPendente() { return montarFila().filter(function (i) { return i.grupo !== 'sem_passo'; }).length; }
+  function ordemPrio(l) { return { A: 0, B: 1, C: 2 }[l.prioridade] == null ? 3 : { A: 0, B: 1, C: 2 }[l.prioridade]; }
+  // Ritmo de uma pessoa só: quem já conversou aparece sempre; as ligações para quem ainda não respondeu entram até a meta do dia.
+  function feitasHoje() {
+    var h = hoje();
+    return st.leads.filter(function (l) {
+      return l.ultima_tentativa_em && new Date(new Date(l.ultima_tentativa_em).getTime() - 3 * 3600000).toISOString().slice(0, 10) === h &&
+        (l.status === 'tentando' || l.status === 'sem_interesse' || l.status === 'descartado');
+    }).length;
+  }
+  function filaDoDia(itens) {
+    var cabem = Math.max(0, st.meta - feitasHoje()), sobra = 0;
+    var lista = itens.filter(function (i) {
+      if (i.grupo !== 'tentativa' || st.filaToda) return true;
+      if (cabem > 0) { cabem--; return true; }
+      sobra++; return false;
+    });
+    return { lista: lista, sobra: sobra };
+  }
+  function filaPendente() { return filaDoDia(montarFila()).lista.filter(function (i) { return i.grupo !== 'sem_passo'; }).length; }
 
   function abaBadge(rot, n, cls) { return rot + (n ? '<span class="badge' + (cls ? ' ' + cls : '') + '">' + n + '</span>' : ''); }
 
@@ -338,6 +369,7 @@
     app.innerHTML =
       '<div class="topo"><div class="marca">FINDER<span>LAB</span><span class="longo"> · Zelus Vet</span></div>' +
       '<nav class="abas">' +
+      '<button data-aba="funil" class="' + (st.aba === 'funil' ? 'on' : '') + '">Funil</button>' +
       '<button data-aba="hoje" class="' + (st.aba === 'hoje' ? 'on' : '') + '">' + abaBadge('Hoje', filaPendente()) + '</button>' +
       '<button data-aba="respostas" class="' + (st.aba === 'respostas' ? 'on' : '') + '">' + abaBadge('Respostas', nr, 'novo') + '</button>' +
       '<button data-aba="contatos" class="' + (st.aba === 'contatos' ? 'on' : '') + '">Contatos</button>' +
@@ -355,9 +387,182 @@
     else if (st.aba === 'retornos') retornos();
     else if (st.aba === 'respostas') respostas();
     else if (st.aba === 'hoje') filaHoje();
+    else if (st.aba === 'funil') funil();
     else contatos();
     if (st.aberto) abrirFicha(st.aberto);
   }
+
+  // ── funil (quadro das etapas) ──────────────────────────────────────────
+  // Cada coluna junta os status da etapa. Arrastar o cartão (ou "Mover") abre o registro do que aconteceu.
+  var ETAPAS = [
+    ['contatadas', 'Contatadas', ['tentando'], 'Ainda não responderam'],
+    ['responderam', 'Responderam', ['conversou'], 'Alguém conversou com a gente'],
+    ['evoluiram', 'Evoluíram', ['interessado'], 'Mostraram interesse'],
+    ['apresentacao', 'Em apresentação', ['demo_marcada', 'proposta_enviada', 'em_teste'], 'Demonstração, proposta ou teste'],
+    ['fecharam', 'Fecharam', ['fechou'], 'Viraram clientes'],
+    ['nao', 'Sem interesse', ['sem_interesse'], 'Disseram não'],
+  ];
+  var FINAL = { fechou: 1, sem_interesse: 1, descartado: 1 };
+  var DIAS_PARADA = 10;
+  function etapaDe(status) { return ETAPAS.filter(function (e) { return e[2].indexOf(status) >= 0; })[0] || null; }
+  function diasSemContato(l) { return l.ultima_tentativa_em ? diasEntre(new Date(new Date(l.ultima_tentativa_em).getTime() - 3 * 3600000).toISOString().slice(0, 10), hoje()) : null; }
+  var ALERTAS = [
+    ['resposta', 'Esperam a sua resposta', function (l) { return !FINAL[l.status] && !!l.resposta_pendente_em; }],
+    ['prometido', 'WhatsApp prometido', function (l) { return !FINAL[l.status] && /^mandar whatsapp/i.test(l.proximo_passo || ''); }],
+    ['hoje', 'Para hoje', function (l) { return !FINAL[l.status] && l.proximo_em === hoje(); }],
+    ['atrasado', 'Atrasadas', function (l) { return !FINAL[l.status] && !!l.proximo_em && l.proximo_em < hoje(); }],
+    ['parada', 'Paradas há mais de ' + DIAS_PARADA + ' dias', function (l) { return !!EM_CONVERSA[l.status] && diasSemContato(l) > DIAS_PARADA; }],
+    ['sem_passo', 'Sem próximo passo', function (l) { return !!EM_CONVERSA[l.status] && !l.proximo_em; }],
+  ];
+  // Quem espera resposta primeiro, depois a data mais próxima, a prioridade e o tamanho.
+  function ordemFunil(a, b) {
+    var ra = a.resposta_pendente_em ? 0 : 1, rb = b.resposta_pendente_em ? 0 : 1;
+    var da = a.proximo_em || '9999', db = b.proximo_em || '9999';
+    return ra - rb || (da < db ? -1 : da > db ? 1 : 0) || ordemPrio(a) - ordemPrio(b) || (b.avaliacoes || 0) - (a.avaliacoes || 0);
+  }
+  function cartao(l, varios) {
+    var d = diasSemContato(l), h = hoje(), aberta = !FINAL[l.status];
+    var data = !aberta ? '' : l.proximo_em
+      ? '<span class="' + (l.proximo_em < h ? 'atrasado' : l.proximo_em === h ? 'hoje' : '') + '">' + (l.proximo_em === h ? 'Hoje' : dataBr(l.proximo_em)) + '</span>'
+      : '<span>Sem data</span>';
+    return '<article class="cartao" draggable="true" tabindex="0" data-id="' + esc(l.id) + '">' +
+      '<div class="ct-topo">' + (l.prioridade ? '<span class="prio ' + esc(l.prioridade) + '" title="Prioridade ' + esc(l.prioridade) + '">' + esc(l.prioridade) + '</span>' : '') +
+      '<div class="nome">' + esc(l.nome) + '</div></div>' +
+      '<div class="sub">' + esc([l.contato, l.bairro || l.cidade].filter(Boolean).join(' · ')) + '</div>' +
+      (varios ? '<div class="ct-chip">' + chip(l.status) + '</div>' : '') +
+      (l.resposta_pendente_em ? '<div class="ct-resp">Respondeu ' + dataBr(l.resposta_pendente_em) + (l.resposta_trecho ? ': “' + esc(l.resposta_trecho.slice(0, 70)) + '”' : '') + '</div>' : '') +
+      (aberta && l.proximo_passo ? '<div class="ct-passo">' + esc(l.proximo_passo) + '</div>' : '') +
+      '<div class="ct-pe">' + data + (d != null ? '<span class="sub">' + (d === 0 ? 'contato hoje' : 'há ' + d + (d > 1 ? ' dias' : ' dia')) + '</span>' : '') +
+      '<button type="button" class="ct-mover" data-mover="' + esc(l.id) + '">Mover</button></div></article>';
+  }
+  function funil() {
+    var c = document.getElementById('conteudo'), f = st.funil;
+    var antes = c.querySelector('.quadro'), rolagem = {}, lado = antes ? antes.scrollLeft : 0;
+    c.querySelectorAll('.col').forEach(function (x) { rolagem[x.dataset.etapa] = x.querySelector('.col-lista').scrollTop; });
+    var por = {}; st.leads.forEach(function (l) { por[l.status] = (por[l.status] || 0) + 1; });
+    var n = function (lista) { return lista.reduce(function (s, x) { return s + (por[x] || 0); }, 0); };
+    var q = f.q.trim().toLowerCase(), qd = digitos(q);
+    var base = st.leads.filter(function (l) {
+      if (f.prio && l.prioridade !== f.prio) return false;
+      if (f.regiao && l.regiao !== f.regiao) return false;
+      if (q && (l.nome + ' ' + (l.bairro || '') + ' ' + (l.cidade || '') + ' ' + (l.contato || '')).toLowerCase().indexOf(q) < 0 && !(qd.length >= 4 && digitos(l.telefone).indexOf(qd) >= 0)) return false;
+      return true;
+    });
+    var regra = ALERTAS.filter(function (a) { return a[0] === f.alerta; })[0];
+    var vis = regra ? base.filter(regra[2]) : base;
+    // Chegaram: quantas passaram por aquela etapa ou foram além. Quem disse não também foi contatada e respondeu.
+    var fechou = n(['fechou']), apres = n(ETAPAS[3][2]) + fechou, evol = n(['interessado']) + apres;
+    var resp = n(['conversou', 'sem_interesse']) + evol, cont = n(['tentando']) + resp;
+    var chegaram = { responderam: resp, evoluiram: evol, apresentacao: apres, fecharam: fechou };
+    var pct = function (v) { var p = cont ? v / cont * 100 : 0; return (p && p < 10 ? p.toFixed(1).replace('.', ',') : Math.round(p)) + '%'; };
+    c.innerHTML =
+      '<div class="fun-topo"><h2 class="titulo-aba">Funil</h2>' +
+      '<div class="fun-filtros"><input type="search" id="kQ" aria-label="Buscar no funil" placeholder="Buscar clínica, bairro ou telefone" value="' + esc(f.q) + '">' +
+      '<select id="kPrio" aria-label="Prioridade">' + opcoes([['A', 'Prioridade A'], ['B', 'Prioridade B'], ['C', 'Prioridade C']], f.prio, 'Todas as prioridades') + '</select>' +
+      '<select id="kReg" aria-label="Região">' + opcoes(REGIOES, f.regiao, 'Todas as regiões') + '</select></div></div>' +
+      '<div class="resumo">' + ALERTAS.map(function (a) {
+        var k = base.filter(a[2]).length;
+        return k || f.alerta === a[0] ? '<button type="button" data-al="' + a[0] + '" class="' + (f.alerta === a[0] ? 'on' : '') + '">' + esc(a[1]) + ': <b>' + k + '</b></button>' : '';
+      }).join('') + (f.alerta ? '<button type="button" data-al="">Ver todas</button>' : '') + '</div>' +
+      '<div class="quadro">' + ETAPAS.map(function (e) {
+        var lista = vis.filter(function (l) { return e[2].indexOf(l.status) >= 0; }).sort(ordemFunil);
+        var max = f.mais[e[0]] || 20;
+        var semData = e[0] === 'contatadas' ? lista.filter(function (l) { return !l.proximo_em; }).length : 0;
+        return '<section class="col c-' + e[0] + '" data-etapa="' + e[0] + '"><header><h3>' + esc(e[1]) + '</h3><b>' + lista.length + '</b>' +
+          '<p>' + esc(e[3]) + (chegaram[e[0]] != null ? '<br><span title="Chegaram até aqui ou foram além, sobre as ' + cont + ' contatadas">Chegaram: ' + chegaram[e[0]] + ' (' + pct(chegaram[e[0]]) + ')</span>'
+            : e[0] === 'contatadas' ? '<br><span>' + (lista.length - semData) + ' na agenda, ' + semData + ' em reserva</span>'
+            : '<br><span>' + (por.descartado || 0) + ' fora do funil</span>') + '</p></header>' +
+          '<div class="col-lista">' + (lista.length ? lista.slice(0, max).map(function (l) { return cartao(l, e[2].length > 1); }).join('') : '<div class="col-vazia">Nenhuma clínica aqui.</div>') +
+          (lista.length > max ? '<button type="button" class="btn claro mais" data-mais="' + e[0] + '">Mostrar mais (' + (lista.length - max) + ')</button>' : '') +
+          '</div></section>';
+      }).join('') + '</div>' +
+      '<p class="sub fun-pe">Fora do quadro: <button type="button" data-ver="nao_contatado">' + (por.nao_contatado || 0) + ' ainda não contatadas</button> e <button type="button" data-ver="descartado">' + (por.descartado || 0) + ' descartadas</button> (parceiras, órgãos públicos, unidades da mesma rede e clínicas que fecharam as portas).</p>';
+
+    c.querySelector('.quadro').scrollLeft = lado;
+    c.querySelectorAll('.col').forEach(function (x) { x.querySelector('.col-lista').scrollTop = rolagem[x.dataset.etapa] || 0; });
+    var kq = document.getElementById('kQ');
+    kq.oninput = function () {
+      f.q = kq.value; clearTimeout(st.funilEspera);
+      st.funilEspera = setTimeout(function () { if (st.aba !== 'funil') return; funil(); var x = document.getElementById('kQ'); x.focus(); x.setSelectionRange(x.value.length, x.value.length); }, 200);
+    };
+    document.getElementById('kPrio').onchange = function (e) { f.prio = e.target.value; funil(); };
+    document.getElementById('kReg').onchange = function (e) { f.regiao = e.target.value; funil(); };
+    c.querySelectorAll('[data-al]').forEach(function (b) { b.onclick = function () { f.alerta = f.alerta === b.dataset.al ? '' : b.dataset.al; funil(); }; });
+    c.querySelectorAll('[data-mais]').forEach(function (b) { b.onclick = function () { f.mais[b.dataset.mais] = (f.mais[b.dataset.mais] || 20) + 40; funil(); }; });
+    c.querySelectorAll('[data-ver]').forEach(function (b) { b.onclick = function () { st.filtro.status = b.dataset.ver; st.aba = 'contatos'; render(); }; });
+    c.querySelectorAll('.cartao').forEach(function (k) {
+      k.onclick = function (e) { if (!e.target.closest('.ct-mover')) abrirFicha(k.dataset.id); };
+      k.onkeydown = function (e) { if (e.key === 'Enter' && e.target === k) abrirFicha(k.dataset.id); };
+      k.ondragstart = function (e) { e.dataTransfer.setData('text/plain', k.dataset.id); e.dataTransfer.effectAllowed = 'move'; k.classList.add('indo'); };
+      k.ondragend = function () { k.classList.remove('indo'); c.querySelectorAll('.col.alvo').forEach(function (x) { x.classList.remove('alvo'); }); };
+    });
+    c.querySelectorAll('[data-mover]').forEach(function (b) { b.onclick = function () { moverCartao(b.dataset.mover, ''); }; });
+    c.querySelectorAll('.col').forEach(function (x) {
+      x.ondragover = function (e) { e.preventDefault(); x.classList.add('alvo'); };
+      x.ondragleave = function (e) { if (!x.contains(e.relatedTarget)) x.classList.remove('alvo'); };
+      x.ondrop = function (e) {
+        e.preventDefault(); x.classList.remove('alvo');
+        var id = e.dataTransfer.getData('text/plain'), l = st.leads.filter(function (y) { return y.id === id; })[0];
+        if (l && (etapaDe(l.status) || [])[0] !== x.dataset.etapa) moverCartao(id, x.dataset.etapa);
+      };
+    });
+  }
+
+  var MOTIVOS = ['Já usa outro sistema', 'Achou caro', 'Não é o momento', 'Não respondeu a nenhuma tentativa', 'Outro motivo'].map(function (m) { return [m, m]; });
+  /** Muda a clínica de etapa e registra no histórico o que aconteceu. */
+  function moverCartao(id, etapa) {
+    var l = st.leads.filter(function (y) { return y.id === id; })[0];
+    if (!l) return;
+    var destinos = STATUS.filter(function (s) { return s[0] !== 'nao_contatado' && s[0] !== l.status; });
+    var alvo = ETAPAS.filter(function (e) { return e[0] === etapa; })[0];
+    var sel = alvo ? alvo[2][0] : (destinos[0] || [])[0];
+    if (!alvo) { // sugere a etapa seguinte
+      var ordem = STATUS.map(function (s) { return s[0]; }), i = ordem.indexOf(l.status);
+      if (i >= 0 && ordem[i + 1]) sel = ordem[i + 1];
+    }
+    if (sel === l.status) sel = destinos[0][0];
+    st.aberto = null; sairCorrida();
+    var camada = document.getElementById('camada');
+    camada.innerHTML = '<div class="fundo"></div><aside class="ficha"><header><h2>Mover ' + esc(l.nome) + '</h2><div class="sub">Agora em: ' + esc(rotulo(STATUS, l.status)) + '</div><button class="fechar" aria-label="Fechar">×</button></header>' +
+      '<section><label for="vStatus">Nova etapa</label><select id="vStatus">' + opcoes(destinos, sel) + '</select>' +
+      '<div id="vNao"><label for="vMotivo">Por quê</label><select id="vMotivo">' + opcoes(MOTIVOS, '', 'Escolha o motivo') + '</select></div>' +
+      '<div id="vVenda"><div class="duas"><div><label for="vPlano">Plano</label><select id="vPlano">' + opcoes(FAIXAS.map(function (x) { return [x[0], x[1]]; }), '', 'Escolha') + '</select></div>' +
+      '<div><label for="vCiclo">Pagamento</label><select id="vCiclo">' + opcoes([['mensal', 'Mensal'], ['anual', 'Anual']], '', 'Escolha') + '</select></div></div>' +
+      '<label for="vValor">Valor fechado (R$)</label><input type="number" step="0.01" min="0" id="vValor"></div>' +
+      '<div class="duas"><div><label for="vCanal">Por onde foi o contato</label><select id="vCanal">' + opcoes(CANAIS, 'ligacao') + '</select></div></div>' +
+      '<label for="vNota">O que aconteceu</label><textarea id="vNota" placeholder="Com quem falou e o que combinaram"></textarea>' +
+      '<div id="vProx" class="duas"><div><label for="vPasso">Próximo passo</label><input type="text" id="vPasso"></div><div><label for="vData">Quando</label><input type="date" id="vData"></div></div>' +
+      '<button class="btn cheio" id="vOk">Mover</button><div class="erro" id="vErro" role="alert"></div></section></aside>';
+    ligarFechar();
+    var g = function (x) { return document.getElementById(x); };
+    var ajustar = function () {
+      var s = g('vStatus').value, sg = sugestao(s === 'tentando' ? 'outro' : s);
+      g('vNao').hidden = s !== 'sem_interesse'; g('vVenda').hidden = s !== 'fechou'; g('vProx').hidden = !!FINAL[s];
+      g('vPasso').value = !FINAL[s] && sg ? sg.passo : ''; g('vData').value = !FINAL[s] && sg ? sg.em : '';
+    };
+    g('vStatus').onchange = ajustar; ajustar();
+    var preco = function () { var v = valorFaixa(g('vPlano').value, g('vCiclo').value); if (v != null && g('vCiclo').value) g('vValor').value = v; };
+    g('vPlano').onchange = preco; g('vCiclo').onchange = preco;
+    g('vOk').onclick = function () {
+      var s = g('vStatus').value, erro = g('vErro'), b = g('vOk'), nota = g('vNota').value.trim();
+      erro.textContent = '';
+      if (s === 'sem_interesse') { if (!g('vMotivo').value) { erro.textContent = 'Escolha o motivo.'; return; } nota = 'Motivo: ' + g('vMotivo').value + (nota ? '. ' + nota : ''); }
+      if (s === 'fechou' && (!g('vPlano').value || !g('vCiclo').value || !g('vValor').value)) { erro.textContent = 'Preencha o plano, o pagamento e o valor.'; return; }
+      if (!FINAL[s] && (!g('vPasso').value.trim() || !g('vData').value)) { erro.textContent = 'Preencha o próximo passo e a data.'; return; }
+      b.disabled = true;
+      var body = { canal: g('vCanal').value, resultado: s === 'tentando' || s === 'descartado' ? 'outro' : s, status: s, nota: nota,
+        proximo_passo: g('vPasso').value.trim() || null, proximo_em: g('vData').value || null };
+      // O plano e o valor entram antes: se a etapa falhar, a pessoa tenta de novo sem perder nada.
+      var venda = s === 'fechou' ? api('/crm-zelus/leads/' + id, { method: 'PATCH', body: { faixa: g('vPlano').value, ciclo: g('vCiclo').value, valor: Number(g('vValor').value) } }) : Promise.resolve();
+      venda.then(function () { return api('/crm-zelus/leads/' + id + '/interacoes', { method: 'POST', body: body }); })
+        .then(function (r) {
+          atualizarLocal(r.lead); camada.innerHTML = ''; refrescarFundo();
+          avisar(l.nome + ': agora em ' + rotulo(STATUS, s));
+        })
+        .catch(function (err) { b.disabled = false; erro.textContent = err.message; });
+    };
+  }
+
 
   // ── contatos ───────────────────────────────────────────────────────────
   function filtrados() {
@@ -578,11 +783,11 @@
     var c = document.getElementById('conteudo');
     var todos = montarFila();
     var fp = filtroPessoas(todos, function (i) { return i.l; });
-    var itens = fp.lista;
+    var dia = filaDoDia(fp.lista), itens = dia.lista;
     var sm = st.semana;
     var canais = sm && sm.por_canal ? Object.keys(sm.por_canal).map(function (k) { return rotulo(CANAIS, k).toLowerCase().replace('whatsapp', 'WhatsApp') + ' ' + sm.por_canal[k]; }).join(', ') : '';
     var item = function (i) {
-      var l = i.l, zap = l.celular ? zapLink(l.telefone) : '';
+      var l = i.l, zap = zapLink(zapNumero(l));
       var motivo = i.grupo === 'resposta' ? 'Respondeu por ' + (l.resposta_canal === 'email' ? 'e-mail' : 'WhatsApp') + ' · ' + quando(l.resposta_pendente_em)
         : (l.proximo_passo || GRUPOS_FILA.filter(function (g) { return g[0] === i.grupo; })[0][2]);
       return '<div class="fila-item g-' + i.grupo + '" data-id="' + esc(l.id) + '">' +
@@ -594,7 +799,7 @@
         (l.telefone ? '<a class="btn claro" href="tel:' + esc(digitos(l.telefone)) + '" onclick="event.stopPropagation()">Ligar</a>' : '') +
         (zap ? (i.grupo === 'resposta'
           ? '<a class="btn cyan" target="_blank" rel="noopener" href="' + zap + '" onclick="event.stopPropagation()">WhatsApp</a>'
-          : '<a class="btn cyan" target="_blank" rel="noopener" data-zap="' + esc(l.id) + '" href="' + esc(zapComTexto(l.telefone, zapModelo(zapChave(l), l).texto)) + '" title="Abre o WhatsApp com a mensagem pronta">WhatsApp com mensagem</a>') : '') +
+          : '<a class="btn cyan" target="_blank" rel="noopener" data-zap="' + esc(l.id) + '" href="' + esc(zapComTexto(zapNumero(l), zapModelo(zapChave(l), l).texto)) + '" title="Abre o WhatsApp com a mensagem pronta">WhatsApp com mensagem</a>') : '') +
         '<button type="button" class="btn cheio">Abrir</button></div>' +
         '<div class="fi-confirma" hidden data-conf="' + esc(l.id) + '">Mandou a mensagem? ' +
         '<button type="button" class="btn cheio" data-regzap="' + esc(l.id) + '">Sim, registrar</button>' +
@@ -604,13 +809,19 @@
       (itens.length ? '<button type="button" class="btn" id="bCorrida">Começar a fila (' + itens.length + ')</button>' : '') + '</div>' +
       '<p class="sub" style="margin:0 0 12px">O que fazer agora, do mais importante para o menos. Ao registrar a tentativa com o próximo passo, o contato sai daqui. "Começar a fila" abre um contato atrás do outro.</p>' +
       (sm ? '<div class="semana"><b>Sua semana:</b> ' + sm.tentativas + ' tentativa' + (sm.tentativas === 1 ? '' : 's') + (canais ? ' (' + esc(canais) + ')' : '') + ' · ' + sm.conversas + ' com conversa</div>' : '') +
+      '<div class="meta"><label for="sMeta">Ligações novas por dia</label><select id="sMeta">' + opcoes(['5', '10', '15', '20', '30'].map(function (n) { return [n, n]; }), String(st.meta)) + '</select>' +
+      '<span class="sub">Hoje: ' + feitasHoje() + ' de ' + st.meta + '. Quem já conversou aparece sempre, fora dessa conta.</span></div>' +
       fp.html +
       (itens.length ? GRUPOS_FILA.map(function (g) {
         var lista = itens.filter(function (i) { return i.grupo === g[0]; });
         if (!lista.length) return '';
         return '<h3 class="fila-grupo">' + esc(g[1]) + ' <span class="sub">(' + lista.length + ')</span></h3><div class="fila">' + lista.map(item).join('') + '</div>';
-      }).join('') : '<div class="vazio">Nada pendente para hoje. Bom trabalho!</div>');
+      }).join('') : '<div class="vazio">Nada pendente para hoje. Bom trabalho!</div>') +
+      (dia.sobra ? '<button type="button" class="btn claro mais" id="bSobra">Mostrar mais ' + dia.sobra + ' que passam da meta de hoje</button>' : '');
     ligarFiltroPessoas(c, filaHoje);
+    document.getElementById('sMeta').onchange = function (e) { st.meta = Number(e.target.value); localStorage.setItem('crmzelus_meta', e.target.value); filaHoje(); refrescarFundo(); };
+    var bSobra = document.getElementById('bSobra');
+    if (bSobra) bSobra.onclick = function () { st.filaToda = true; filaHoje(); };
     c.querySelectorAll('.fila-item[data-id]').forEach(function (r) {
       r.onclick = function (e) { if (e.target.closest('.fi-confirma')) return; abrirFicha(r.dataset.id); };
     });
@@ -781,7 +992,7 @@
 
   function desenharFicha(l, hist, msgs) {
     var camada = document.getElementById('camada');
-    var zap = l.celular ? zapLink(l.telefone) : '';
+    var zap = zapLink(zapNumero(l));
     var maps = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(l.endereco || (l.nome + ' ' + (l.bairro || '') + ' ' + (l.cidade || '')));
     var insta = l.instagram ? (l.instagram.indexOf('http') === 0 ? l.instagram : 'https://instagram.com/' + l.instagram.replace(/^@/, '')) : '';
     var site = l.site ? (l.site.indexOf('http') === 0 ? l.site : 'https://' + l.site) : '';
@@ -792,7 +1003,7 @@
       (l.nota ? ' · ★ ' + esc(l.nota) + ' (' + esc(l.avaliacoes || 0) + ' avaliações)' : '') + '</div>' +
       '<div class="acoes">' +
       (l.telefone ? '<a class="btn" href="tel:' + esc(digitos(l.telefone)) + '">Ligar ' + esc(l.telefone) + '</a>' : '') +
-      (zap ? '<a class="btn cyan" target="_blank" rel="noopener" href="' + zap + '">WhatsApp</a>' : '') +
+      (zap ? '<a class="btn cyan" target="_blank" rel="noopener" href="' + zap + '">WhatsApp' + (numeroDoPasso(l) ? ' ' + esc(numeroDoPasso(l)) : '') + '</a>' : '') +
       (insta ? '<a class="btn claro" target="_blank" rel="noopener" href="' + esc(insta) + '">Instagram</a>' : '') +
       (site ? '<a class="btn claro" target="_blank" rel="noopener" href="' + esc(site) + '">Site</a>' : '') +
       '<button type="button" class="btn cyan" id="bEmail">E-mail</button>' +
@@ -839,8 +1050,8 @@
       '<section><h3>Situação</h3>' +
       '<div class="duas"><div><label for="eStatus">Status</label><select id="eStatus">' + opcoes(STATUS, l.status) + '</select></div>' +
       '<div><label for="eContato">Falou com</label><input type="text" id="eContato" value="' + esc(l.contato || '') + '" placeholder="Nome e cargo"></div></div>' +
-      '<div class="duas"><div><label for="eFaixa">Faixa (se fechou)</label><select id="eFaixa">' + opcoes(FAIXAS.map(function (x) { return [x[0], x[1]]; }), l.faixa, 'Escolha') + '</select></div>' +
-      '<div><label for="eCiclo">Plano</label><select id="eCiclo">' + opcoes([['mensal', 'Mensal'], ['anual', 'Anual']], l.ciclo, 'Escolha') + '</select></div></div>' +
+      '<div class="duas"><div><label for="eFaixa">Plano (se fechou)</label><select id="eFaixa">' + opcoes(FAIXAS.map(function (x) { return [x[0], x[1]]; }), l.faixa, 'Escolha') + '</select></div>' +
+      '<div><label for="eCiclo">Pagamento</label><select id="eCiclo">' + opcoes([['mensal', 'Mensal'], ['anual', 'Anual']], l.ciclo, 'Escolha') + '</select></div></div>' +
       '<label for="eValor">Valor fechado (R$)</label><input type="number" step="0.01" min="0" id="eValor" value="' + (l.valor != null ? esc(l.valor) : '') + '">' +
       '<label for="eObs">Observação</label><textarea id="eObs">' + esc(l.observacao || '') + '</textarea>' +
       '<div class="duas"><div><label for="eTel">Telefone</label><input type="text" id="eTel" value="' + esc(l.telefone || '') + '"></div>' +
@@ -882,7 +1093,7 @@
     if (zModelo) {
       var zTexto = document.getElementById('zTexto'), zAbrir = document.getElementById('zAbrir'), zConf = document.getElementById('zConf');
       var zPasso = '';
-      var zLink = function () { zAbrir.href = zapComTexto(l.telefone, zTexto.value); };
+      var zLink = function () { zAbrir.href = zapComTexto(zapNumero(l), zTexto.value); };
       var zAplicar = function () { var m = zapModelo(zModelo.value, l); zTexto.value = m.texto; zPasso = m.passo; zLink(); };
       zAplicar();
       zModelo.onchange = zAplicar;
@@ -920,7 +1131,7 @@
           if (!passoMexido) { iPasso.value = r.proximo_passo; iData.value = em; }
           var iaZap = document.getElementById('iaZap');
           if (iaZap) {
-            var atual = function () { iaZap.href = zapComTexto(l.telefone, iaTexto.value); };
+            var atual = function () { iaZap.href = zapComTexto(zapNumero(l), iaTexto.value); };
             atual(); iaTexto.oninput = atual;
             iaZap.onclick = function () {
               // depois de mandar, é só clicar em Registrar: canal e resultado já ficam certos
@@ -1065,7 +1276,7 @@
   /** Atualiza a lista atrás da ficha sem fechar a ficha. */
   function refrescarFundo() {
     var ab = st.aberto;
-    if (st.aba === 'retornos') retornos(); else if (st.aba === 'respostas') respostas(); else if (st.aba === 'hoje') filaHoje(); else if (st.aba === 'contatos') atualizarListaOuTudo();
+    if (st.aba === 'funil') funil(); else if (st.aba === 'retornos') retornos(); else if (st.aba === 'respostas') respostas(); else if (st.aba === 'hoje') filaHoje(); else if (st.aba === 'contatos') atualizarListaOuTudo();
     var bh = app.querySelector('[data-aba="hoje"]');
     if (bh) bh.innerHTML = abaBadge('Hoje', filaPendente());
     var b = app.querySelector('[data-aba="retornos"]');
