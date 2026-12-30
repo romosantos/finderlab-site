@@ -70,7 +70,26 @@ function init({ url, token, fetchFn } = {}) {
     }
   }
 
-  return { registrar, mensagem, eventoDoMotivo: (m) => EVENTO_DO_MOTIVO[m] || 'humano' };
+  // Imagem, áudio, vídeo ou PDF de uma mensagem já registrada (mesma ref). Devolve 'ok', o motivo do CRM ou 'falhou'.
+  async function arquivo(ref, buffer, tipo) {
+    if (!ligado || !ref || !buffer) return 'falhou';
+    try {
+      const form = new FormData();
+      form.append('ref', String(ref));
+      form.append('arquivo', new Blob([buffer], { type: tipo }), 'arquivo');
+      const r = await f(destino.replace(/\/?$/, '') + '/arquivo', {
+        method: 'POST', headers: { 'X-Zelus-Integracao': token }, body: form, signal: AbortSignal.timeout(30000),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { console.error('crm-zelus-sync: arquivo de %s respondeu %d', ref, r.status); return 'falhou'; }
+      return (j && j.motivo) || 'ok';
+    } catch (err) {
+      console.error('crm-zelus-sync: arquivo de %s falhou: %s', ref, err && err.message ? err.message : err);
+      return 'falhou';
+    }
+  }
+
+  return { registrar, mensagem, arquivo, eventoDoMotivo: (m) => EVENTO_DO_MOTIVO[m] || 'humano' };
 }
 
 module.exports = { init, EVENTO_DO_MOTIVO };
