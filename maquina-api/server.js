@@ -3239,7 +3239,7 @@ function fromWhatsAppAddress(raw) {
   return String(raw || '').replace(/^whatsapp:/, '').trim();
 }
 
-async function saveWhatsAppMessage({ phone, direction, body, profileName, messageSid }) {
+async function saveWhatsAppMessage({ phone, direction, body, profileName, messageSid, arquivo }) {
   const { rows } = await pool.query(
     `INSERT INTO whatsapp_messages (phone, direction, body, profile_name, message_sid)
      VALUES ($1,$2,$3,$4,$5) RETURNING id, created_at`,
@@ -3249,8 +3249,11 @@ async function saveWhatsAppMessage({ phone, direction, body, profileName, messag
   if (perfilVet && rows[0]) {
     // Quem não veio da lista de clínicas (não está no CRM do Drigo ou chegou sozinho) ganha ficha no CRM do Zelus.
     const criarContato = direction === 'in' && (await contatoChegouSozinho(phone));
-    crmZelus.mensagem(phone, direction === 'in' ? 'recebida' : 'enviada', body, 'wm:' + rows[0].id, rows[0].created_at,
-      { criarContato, nome: nomeDePerfilValido(profileName) }).catch(() => {});
+    const ref = 'wm:' + rows[0].id;
+    crmZelus.mensagem(phone, direction === 'in' ? 'recebida' : 'enviada', body, ref, rows[0].created_at,
+      { criarContato, nome: nomeDePerfilValido(profileName) })
+      .then((ok) => (ok && arquivo ? crmZelus.arquivo(ref, arquivo.buf, arquivo.tipo) : null))
+      .catch(() => {});
   }
 }
 
@@ -3410,24 +3413,7 @@ function naFilaDoWhatsApp(phone, fn) {
   return atual;
 }
 
-// Baixa o áudio que a Twilio guardou (precisa da autenticação da conta) e transcreve. '' se não der.
-async function transcreverAudioWhatsApp(audio) {
-  try {
-    if (!audio || !TWILIO_ACCOUNT_SID || !TWILIO_AUTH_TOKEN) return '';
-    const auth = Buffer.from(TWILIO_ACCOUNT_SID + ':' + TWILIO_AUTH_TOKEN).toString('base64');
-    const r = await fetch(audio.url, { headers: { Authorization: 'Basic ' + auth }, redirect: 'follow' });
-    if (!r.ok) {
-      console.error('WhatsApp áudio: download falhou (%d)', r.status);
-      return '';
-    }
-    const buf = Buffer.from(await r.arrayBuffer());
-    if (buf.length > 15 * 1024 * 1024) return '';
-    return await transcreverAudio(buf, audio.type, 'WhatsApp áudio');
-  } catch (err) {
-    console.error('WhatsApp áudio', err && err.message ? err.message : err);
-    return '';
-  }
-}
+const midiaTwilio = require('./lib/midia-twilio');
 
 // Resposta do modelo que não deve virar mensagem: SEM_RESPOSTA, texto sem letras (ex.: "<br>") ou
 // comentário de bastidor sobre não responder ao atendimento automático.
@@ -3445,39 +3431,33 @@ function naoEnviar(reply) {
 const ANEXO_TIPOS = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'application/pdf'];
 const ANEXO_MAX_BYTES = { image: 4.5 * 1024 * 1024, pdf: 15 * 1024 * 1024 };
 
-// Baixa o anexo que a Twilio guardou e devolve o bloco de conteúdo para o modelo (ou null se não der).
-async function baixarAnexoWhatsApp(anexo) {
-  try {
-    if (!anexo || !TWILIO_ACCOUNT_SID || !TWILIO_AUTH_TOKEN) return null;
-    const auth = Buffer.from(TWILIO_ACCOUNT_SID + ':' + TWILIO_AUTH_TOKEN).toString('base64');
-    const r = await fetch(anexo.url, { headers: { Authorization: 'Basic ' + auth }, redirect: 'follow' });
-    if (!r.ok) { console.error('WhatsApp anexo: download falhou (%d)', r.status); return null; }
-    const buf = Buffer.from(await r.arrayBuffer());
-    const pdf = anexo.type === 'application/pdf';
-    if (buf.length > (pdf ? ANEXO_MAX_BYTES.pdf : ANEXO_MAX_BYTES.image)) { console.error('WhatsApp anexo: grande demais (%d bytes)', buf.length); return null; }
-    const source = { type: 'base64', media_type: anexo.type, data: buf.toString('base64') };
-    return pdf ? { type: 'document', source } : { type: 'image', source };
-  } catch (err) {
-    console.error('WhatsApp anexo', err && err.message ? err.message : err);
-    return null;
-  }
+// Bloco de conteúdo do anexo para o modelo (ou null se for grande demais).
+function blocoDoAnexo(buf, tipo) {
+  const pdf = tipo === 'application/pdf';
+  if (buf.length > (pdf ? ANEXO_MAX_BYTES.pdf : ANEXO_MAX_BYTES.image)) { console.error('WhatsApp anexo: grande demais (%d bytes)', buf.length); return null; }
+  const source = { type: 'base64', media_type: tipo, data: buf.toString('base64') };
+  return pdf ? { type: 'document', source } : { type: 'image', source };
 }
 
-async function handleWhatsAppInbound({ phone, body, profileName, messageSid, audio, anexo }) {
+async function handleWhatsAppInbound({ phone, body, profileName, messageSid, midia }) {
   try {
-    if (audio) {
-      const transcrito = await transcreverAudioWhatsApp(audio);
+    // O arquivo (imagem, PDF, áudio, vídeo) é baixado uma vez: serve ao modelo e vai para a ficha no CRM.
+    const temTexto = !!body && !body.startsWith('[mensagem sem texto');
+    const buf = midia ? await midiaTwilio.baixar(midia.url, { sid: TWILIO_ACCOUNT_SID, token: TWILIO_AUTH_TOKEN }) : null;
+    if (buf && !temTexto && midia.type.startsWith('audio/')) {
+      const transcrito = await transcreverAudio(buf, midia.type, 'WhatsApp áudio').catch((err) => {
+        console.error('WhatsApp áudio', err && err.message ? err.message : err);
+        return '';
+      });
       if (transcrito) body = '[áudio transcrito] ' + transcrito;
     }
     // Imagem ou PDF: o texto guardado diz o que chegou (com a legenda, se houver) e o arquivo vai ao modelo nesta resposta.
-    let blocoAnexo = null;
-    if (anexo) {
-      blocoAnexo = await baixarAnexoWhatsApp(anexo);
-      const legenda = body && !body.startsWith('[mensagem sem texto') ? body : '';
-      const rotulo = anexo.type === 'application/pdf' ? '[a clínica enviou um PDF]' : '[a clínica enviou uma imagem]';
-      body = blocoAnexo ? (legenda ? rotulo + ' ' + legenda : rotulo) : body;
+    const blocoAnexo = buf && ANEXO_TIPOS.includes(midia.type) ? blocoDoAnexo(buf, midia.type) : null;
+    if (blocoAnexo) {
+      const rotulo = midia.type === 'application/pdf' ? '[a clínica enviou um PDF]' : '[a clínica enviou uma imagem]';
+      body = temTexto ? rotulo + ' ' + body : rotulo;
     }
-    await saveWhatsAppMessage({ phone, direction: 'in', body, profileName, messageSid });
+    await saveWhatsAppMessage({ phone, direction: 'in', body, profileName, messageSid, arquivo: buf ? { buf, tipo: midia.type } : null });
 
     // Quem já pediu para sair ou já recusou não entra em troca de despedidas (03/12, Animal Prime:
     // "Entendido", "Obrigada", "Encerramos por aqui" viraram 6 mensagens do Drigo depois do PARAR).
@@ -3634,19 +3614,14 @@ app.post('/whatsapp/inbound', whatsappWebhookParser, (req, res) => {
 
     const body = bodyText || (numMedia > 0 ? '[mensagem sem texto: áudio, imagem ou anexo]' : '');
     if (!body) return;
-    // Áudio sem texto: o handler baixa da Twilio e transcreve antes de passar para o Drigo.
-    const mediaType = clean(req.body && req.body.MediaContentType0, 80).toLowerCase();
+    // Arquivo (com ou sem legenda): o handler baixa da Twilio, transcreve se for áudio e mostra ao modelo se for imagem ou PDF.
     const mediaUrl = clean(req.body && req.body.MediaUrl0, 500);
-    const audio = !bodyText && numMedia > 0 && mediaType.startsWith('audio/') && /^https:\/\/api\.twilio\.com\//.test(mediaUrl)
-      ? { url: mediaUrl, type: mediaType.split(';')[0].trim() }
-      : null;
-    // Imagem ou PDF (com ou sem legenda): o handler baixa e mostra ao modelo.
-    const tipoAnexo = mediaType.split(';')[0].trim();
-    const anexo = numMedia > 0 && ANEXO_TIPOS.includes(tipoAnexo) && /^https:\/\/api\.twilio\.com\//.test(mediaUrl)
-      ? { url: mediaUrl, type: tipoAnexo }
+    const mediaType = midiaTwilio.tipoLimpo(clean(req.body && req.body.MediaContentType0, 80));
+    const midia = numMedia > 0 && (mediaType.startsWith('audio/') || midiaTwilio.TIPOS.includes(mediaType)) && midiaTwilio.urlDaTwilio(mediaUrl)
+      ? { url: mediaUrl, type: mediaType }
       : null;
 
-    handleWhatsAppInbound({ phone: from, body, profileName, messageSid, audio, anexo });
+    handleWhatsAppInbound({ phone: from, body, profileName, messageSid, midia });
   } catch (err) {
     console.error('POST /whatsapp/inbound', err && err.message ? err.message : err);
   }

@@ -987,6 +987,7 @@
       horaMsg[new Date(m.enviada_em).getTime()] = 1;
       var r = String(m.texto || '').match(/^\[([^,\]]+), WhatsApp [^\]]+\]\s*/), eu = m.direcao === 'enviada';
       itens.push({ em: m.enviada_em, tipo: eu ? 'nossa' : 'clinica', msg: 1, drigo: eu && !r, auto: m.tipo, canal: 'WhatsApp',
+        arquivo: m.arquivo,
         autor: eu ? (r ? r[1] : 'Drigo') : (l.contato || 'Clínica'), texto: r ? m.texto.slice(r[0].length) : m.texto });
     });
     var repete = function (nota) {
@@ -1026,6 +1027,21 @@
     if (h.resultado === 'outro' || (h.canal === 'ligacao' && h.resultado === 'enviado')) return rotulo(CANAIS, h.canal);
     return rotulo(CANAIS, h.canal) + ': ' + r.toLowerCase();
   }
+  // Imagem, áudio, vídeo ou PDF que a clínica mandou no WhatsApp.
+  function arquivoHtml(a) {
+    if (!a.url) return '<div class="cv-txt">O arquivo não abriu agora. Feche e abra a ficha de novo.</div>';
+    var u = esc(a.url), t = String(a.tipo || '');
+    if (t.indexOf('image/') === 0) return '<a class="cv-img" href="' + u + '" target="_blank" rel="noopener"><img src="' + u + '" alt="Imagem enviada pela clínica (abre em tamanho grande)"></a>';
+    if (t.indexOf('audio/') === 0) return '<audio class="cv-audio" controls preload="metadata" src="' + u + '"></audio>';
+    if (t.indexOf('video/') === 0) return '<video class="cv-video" controls preload="metadata" src="' + u + '"></video>';
+    return '<a class="link" href="' + u + '" target="_blank" rel="noopener">Abrir o PDF</a>';
+  }
+  // Com o arquivo na tela, a etiqueta "[a clínica enviou uma imagem]" sobra; a legenda e a transcrição ficam.
+  function textoDaMidia(i) {
+    var t = String(i.texto || ''), audio = /^\[áudio transcrito\]\s*/.test(t);
+    t = t.replace(/^\[(a clínica enviou [^\]]+|áudio transcrito|mensagem sem texto[^\]]*)\]\s*/, '');
+    return !t ? '' : audio ? '<div class="cv-txt"><b>Transcrição:</b> ' + esc(t) + '</div>' : '<div class="cv-txt">' + esc(t) + '</div>';
+  }
   function telBonito(t) {
     var d = digitos(t).replace(/^55(?=\d{10,11}$)/, '');
     return d.length === 11 ? '(' + d.slice(0, 2) + ') ' + d.slice(2, 7) + '-' + d.slice(7) : d.length === 10 ? '(' + d.slice(0, 2) + ') ' + d.slice(2, 6) + '-' + d.slice(6) : String(t || '');
@@ -1043,7 +1059,7 @@
         (i.texto ? '<div class="cv-txt">' + esc(i.texto) + '</div>' : '') + (i.etapa ? '<div class="cv-etapa">Foi para ' + chip(i.etapa) + '</div>' : '') + '</div>';
       var marca = i.auto === 'golpe' ? ' <span class="tag-auto golpe">Golpe</span>' : i.auto === 'automatica' ? ' <span class="tag-auto">Resposta automática</span>' : '';
       return sep + '<div class="cv-msg ' + i.tipo + (i.drigo ? ' drigo' : '') + (i.auto ? ' auto' : '') + '"><div class="cv-autor">' + esc(i.autor) + ' · ' + i.canal + marca + '</div>' +
-        (i.assunto ? '<details' + (i.aberto ? ' open' : '') + '><summary>' + esc(i.assunto) + '</summary><div class="cv-txt">' + esc(i.texto) + '</div></details>' : '<div class="cv-txt">' + esc(i.texto) + '</div>') +
+        (i.assunto ? '<details' + (i.aberto ? ' open' : '') + '><summary>' + esc(i.assunto) + '</summary><div class="cv-txt">' + esc(i.texto) + '</div></details>' : i.arquivo ? arquivoHtml(i.arquivo) + textoDaMidia(i) : '<div class="cv-txt">' + esc(i.texto) + '</div>') +
         '<div class="cv-hora">' + hora + '</div></div>';
     }).join('');
   }
@@ -1135,6 +1151,12 @@
     var cv = document.getElementById('cv');
     var irAoFim = function () { cv.scrollTop = cv.scrollHeight; };
     irAoFim();
+    // A imagem só ganha altura quando carrega: segue no fim, a menos que já tenha rolado para ler.
+    var noFim = true;
+    cv.addEventListener('scroll', function () { noFim = cv.scrollHeight - cv.scrollTop - cv.clientHeight < 40; });
+    cv.querySelectorAll('img, video').forEach(function (m) {
+      m.addEventListener(m.tagName === 'IMG' ? 'load' : 'loadedmetadata', function () { if (noFim) irAoFim(); });
+    });
     var abrirPainel = function (id) {
       camada.querySelectorAll('.f-painel').forEach(function (p) { p.hidden = p.id !== id; });
       camada.querySelectorAll('[data-painel]').forEach(function (b) { b.classList.toggle('on', b.dataset.painel === id && b.id !== 'bLigar'); });
