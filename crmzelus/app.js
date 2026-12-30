@@ -306,6 +306,7 @@
   }
   // Fila do dia: mesma regra da API (crm-zelus-fila.ts, que também monta o e-mail das 9h).
   var GRUPOS_FILA = [
+    ['retorno', 'Pediu retorno hoje', 'Retornar como a clínica pediu'],
     ['resposta', 'Responderam e esperam retorno', 'Responder a clínica'],
     ['teste', 'Em teste', 'Acompanhar o teste'],
     ['demo', 'Demonstração marcada', 'Fazer a demonstração'],
@@ -326,6 +327,7 @@
       if (l.status === 'fechou' || l.status === 'sem_interesse' || l.status === 'descartado') return;
       var g = null;
       if (l.resposta_pendente_em) g = 'resposta';
+      else if (l.pediu_retorno && l.proximo_em && l.proximo_em <= h) g = 'retorno';
       else if (l.proximo_em && l.proximo_em <= h) g = GRUPO_POR_STATUS[l.status] || 'tentativa';
       else if (!l.proximo_em && EM_CONVERSA[l.status]) g = 'sem_passo';
       if (!g) return;
@@ -407,6 +409,7 @@
   function etapaDe(status) { return ETAPAS.filter(function (e) { return e[2].indexOf(status) >= 0; })[0] || null; }
   function diasSemContato(l) { return l.ultima_tentativa_em ? diasEntre(new Date(new Date(l.ultima_tentativa_em).getTime() - 3 * 3600000).toISOString().slice(0, 10), hoje()) : null; }
   var ALERTAS = [
+    ['retorno', 'Pediu retorno hoje', function (l) { return !FINAL[l.status] && !!l.pediu_retorno && !!l.proximo_em && l.proximo_em <= hoje(); }],
     ['resposta', 'Esperam a sua resposta', function (l) { return !FINAL[l.status] && !!l.resposta_pendente_em; }],
     ['prometido', 'WhatsApp prometido', function (l) { return !FINAL[l.status] && /^mandar whatsapp/i.test(l.proximo_passo || ''); }],
     ['hoje', 'Para hoje', function (l) { return !FINAL[l.status] && l.proximo_em === hoje(); }],
@@ -414,9 +417,10 @@
     ['parada', 'Paradas há mais de ' + DIAS_PARADA + ' dias', function (l) { return !!EM_CONVERSA[l.status] && diasSemContato(l) > DIAS_PARADA; }],
     ['sem_passo', 'Sem próximo passo', function (l) { return !!EM_CONVERSA[l.status] && !l.proximo_em; }],
   ];
-  // Quem espera resposta primeiro, depois a data mais próxima, a prioridade e o tamanho.
+  // Quem pediu retorno para hoje e quem espera resposta primeiro, depois a data mais próxima, a prioridade e o tamanho.
   function ordemFunil(a, b) {
-    var ra = a.resposta_pendente_em ? 0 : 1, rb = b.resposta_pendente_em ? 0 : 1;
+    var topo = function (l) { return l.pediu_retorno && l.proximo_em && l.proximo_em <= hoje() ? 0 : l.resposta_pendente_em ? 1 : 2; };
+    var ra = topo(a), rb = topo(b);
     var da = a.proximo_em || '9999', db = b.proximo_em || '9999';
     return ra - rb || (da < db ? -1 : da > db ? 1 : 0) || ordemPrio(a) - ordemPrio(b) || (b.avaliacoes || 0) - (a.avaliacoes || 0);
   }
@@ -431,6 +435,7 @@
       '<div class="sub">' + esc([l.contato, l.bairro || l.cidade].filter(Boolean).join(' · ')) + '</div>' +
       (varios ? '<div class="ct-chip">' + chip(l.status) + '</div>' : '') +
       (l.resposta_pendente_em ? '<div class="ct-resp">Respondeu ' + dataBr(l.resposta_pendente_em) + (l.resposta_trecho ? ': “' + esc(l.resposta_trecho.slice(0, 70)) + '”' : '') + '</div>' : '') +
+      (aberta && l.pediu_retorno && l.proximo_em ? '<div class="ct-ret">Pediu retorno ' + (l.proximo_em === h ? 'hoje' : 'para ' + dataBr(l.proximo_em)) + '</div>' : '') +
       (aberta && l.proximo_passo ? '<div class="ct-passo">' + esc(l.proximo_passo) + '</div>' : '') +
       '<div class="ct-pe">' + data + (d != null ? '<span class="sub">' + (d === 0 ? 'contato hoje' : 'há ' + d + (d > 1 ? ' dias' : ' dia')) + '</span>' : '') +
       '<button type="button" class="ct-mover" data-mover="' + esc(l.id) + '">Mover</button></div></article>';
@@ -462,7 +467,7 @@
       '<select id="kReg" aria-label="Região">' + opcoes(REGIOES, f.regiao, 'Todas as regiões') + '</select></div></div>' +
       '<div class="resumo">' + ALERTAS.map(function (a) {
         var k = base.filter(a[2]).length;
-        return k || f.alerta === a[0] ? '<button type="button" data-al="' + a[0] + '" class="' + (f.alerta === a[0] ? 'on' : '') + '">' + esc(a[1]) + ': <b>' + k + '</b></button>' : '';
+        return k || f.alerta === a[0] ? '<button type="button" data-al="' + a[0] + '" class="al-' + a[0] + (f.alerta === a[0] ? ' on' : '') + '">' + esc(a[1]) + ': <b>' + k + '</b></button>' : '';
       }).join('') + (f.alerta ? '<button type="button" data-al="">Ver todas</button>' : '') + '</div>' +
       '<div class="quadro">' + ETAPAS.map(function (e) {
         var lista = vis.filter(function (l) { return e[2].indexOf(l.status) >= 0; }).sort(ordemFunil);
@@ -815,7 +820,7 @@
       (itens.length ? GRUPOS_FILA.map(function (g) {
         var lista = itens.filter(function (i) { return i.grupo === g[0]; });
         if (!lista.length) return '';
-        return '<h3 class="fila-grupo">' + esc(g[1]) + ' <span class="sub">(' + lista.length + ')</span></h3><div class="fila">' + lista.map(item).join('') + '</div>';
+        return '<h3 class="fila-grupo fg-' + g[0] + '">' + esc(g[1]) + ' <span class="sub">(' + lista.length + ')</span></h3><div class="fila">' + lista.map(item).join('') + '</div>';
       }).join('') : '<div class="vazio">Nada pendente para hoje. Bom trabalho!</div>') +
       (dia.sobra ? '<button type="button" class="btn claro mais" id="bSobra">Mostrar mais ' + dia.sobra + ' que passam da meta de hoje</button>' : '');
     ligarFiltroPessoas(c, filaHoje);

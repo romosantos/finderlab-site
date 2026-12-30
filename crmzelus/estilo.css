@@ -405,3 +405,8 @@ main:has(.quadro) { max-width: 1760px; }
   .f-num { display: none; }
   .larga input, .larga select, .larga textarea { font-size: 16px; }
 }
+/* Pediu retorno hoje: topo da fila e do funil */
+.fila-item.g-retorno { border-color: #F59E0B; border-left-color: #F59E0B; background: #FFFBEB; }
+.fila-grupo.fg-retorno { color: #78350F; }
+.resumo button.al-retorno:not(.on) { border-color: #F59E0B; background: #FEF3C7; color: #78350F; }
+.ct-ret { display: inline-block; margin-top: 6px; padding: 2px 8px; border-radius: 999px; background: #FEF3C7; color: #78350F; font-size: 12px; font-weight: 700; }
