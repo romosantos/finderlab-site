@@ -18,7 +18,7 @@
     ['demo_marcada', 'Demonstração marcada'],
     ['proposta_enviada', 'Proposta enviada'],
     ['em_teste', 'Em teste'],
-    ['fechou', 'Fechou'],
+    ['fechou', 'Converteu'],
     ['sem_interesse', 'Sem interesse'],
     ['descartado', 'Descartado'],
   ];
@@ -27,13 +27,14 @@
     ['nao_atendeu', 'Não atendeu'],
     ['caixa_postal', 'Caixa postal / recado'],
     ['numero_errado', 'Número errado'],
+    ['encerrou_atividades', 'Encerrou atividades'],
     ['pediu_retorno', 'Pediu para retornar'],
     ['conversou', 'Conversou'],
     ['interessado', 'Interessado'],
     ['demo_marcada', 'Marcou demonstração'],
     ['proposta_enviada', 'Mandou a proposta'],
     ['em_teste', 'Começou o teste'],
-    ['fechou', 'Fechou'],
+    ['fechou', 'Converteu'],
     ['sem_interesse', 'Sem interesse'],
     ['enviado', 'Mensagem enviada'],
     ['voltou', 'E-mail voltou'],
@@ -287,7 +288,7 @@
     while (n > 0) { d.setUTCDate(d.getUTCDate() + 1); var w = d.getUTCDay(); if (w !== 0 && w !== 6) n--; }
     return d.toISOString().slice(0, 10);
   }
-  var ENCERRA = { fechou: 1, sem_interesse: 1, numero_errado: 1 };
+  var ENCERRA = { fechou: 1, sem_interesse: 1, numero_errado: 1, encerrou_atividades: 1 };
   function sugestao(resultado) {
     var h = hoje();
     var t = {
@@ -401,7 +402,7 @@
     ['responderam', 'Responderam', ['conversou'], 'Alguém conversou com a gente'],
     ['evoluiram', 'Evoluíram', ['interessado'], 'Mostraram interesse'],
     ['apresentacao', 'Em apresentação', ['demo_marcada', 'proposta_enviada', 'em_teste'], 'Demonstração, proposta ou teste'],
-    ['fecharam', 'Fecharam', ['fechou'], 'Viraram clientes'],
+    ['fecharam', 'Converteram', ['fechou'], 'Viraram clientes'],
     ['nao', 'Sem interesse', ['sem_interesse'], 'Disseram não'],
   ];
   var FINAL = { fechou: 1, sem_interesse: 1, descartado: 1 };
@@ -531,9 +532,10 @@
     camada.innerHTML = '<div class="fundo"></div><aside class="ficha"><header><h2>Mover ' + esc(l.nome) + '</h2><div class="sub">Agora em: ' + esc(rotulo(STATUS, l.status)) + '</div><button class="fechar" aria-label="Fechar">×</button></header>' +
       '<section><label for="vStatus">Nova etapa</label><select id="vStatus">' + opcoes(destinos, sel) + '</select>' +
       '<div id="vNao"><label for="vMotivo">Por quê</label><select id="vMotivo">' + opcoes(MOTIVOS, '', 'Escolha o motivo') + '</select></div>' +
+      '<div id="vDescarte"><label for="vDesc">Por que descartar</label><select id="vDesc">' + opcoes([['encerrou_atividades', 'Encerrou atividades'], ['numero_errado', 'Número errado'], ['outro', 'Outro motivo (escreva abaixo)']], '', 'Escolha o motivo') + '</select></div>' +
       '<div id="vVenda"><div class="duas"><div><label for="vPlano">Plano</label><select id="vPlano">' + opcoes(FAIXAS.map(function (x) { return [x[0], x[1]]; }), '', 'Escolha') + '</select></div>' +
       '<div><label for="vCiclo">Pagamento</label><select id="vCiclo">' + opcoes([['mensal', 'Mensal'], ['anual', 'Anual']], '', 'Escolha') + '</select></div></div>' +
-      '<label for="vValor">Valor fechado (R$)</label><input type="number" step="0.01" min="0" id="vValor"></div>' +
+      '<label for="vValor">Valor da venda (R$)</label><input type="number" step="0.01" min="0" id="vValor"></div>' +
       '<div class="duas"><div><label for="vCanal">Por onde foi o contato</label><select id="vCanal">' + opcoes(CANAIS, 'ligacao') + '</select></div></div>' +
       '<label for="vNota">O que aconteceu</label><textarea id="vNota" placeholder="Com quem falou e o que combinaram"></textarea>' +
       '<div id="vProx" class="duas"><div><label for="vPasso">Próximo passo</label><input type="text" id="vPasso"></div><div><label for="vData">Quando</label><input type="date" id="vData"></div></div>' +
@@ -542,7 +544,7 @@
     var g = function (x) { return document.getElementById(x); };
     var ajustar = function () {
       var s = g('vStatus').value, sg = sugestao(s === 'tentando' ? 'outro' : s);
-      g('vNao').hidden = s !== 'sem_interesse'; g('vVenda').hidden = s !== 'fechou'; g('vProx').hidden = !!FINAL[s];
+      g('vNao').hidden = s !== 'sem_interesse'; g('vDescarte').hidden = s !== 'descartado'; g('vVenda').hidden = s !== 'fechou'; g('vProx').hidden = !!FINAL[s];
       g('vPasso').value = !FINAL[s] && sg ? sg.passo : ''; g('vData').value = !FINAL[s] && sg ? sg.em : '';
     };
     g('vStatus').onchange = ajustar; ajustar();
@@ -552,10 +554,12 @@
       var s = g('vStatus').value, erro = g('vErro'), b = g('vOk'), nota = g('vNota').value.trim();
       erro.textContent = '';
       if (s === 'sem_interesse') { if (!g('vMotivo').value) { erro.textContent = 'Escolha o motivo.'; return; } nota = 'Motivo: ' + g('vMotivo').value + (nota ? '. ' + nota : ''); }
+      if (s === 'descartado' && !g('vDesc').value) { erro.textContent = 'Escolha o motivo.'; return; }
+      if (s === 'descartado' && g('vDesc').value === 'outro' && !nota) { erro.textContent = 'Escreva o motivo.'; return; }
       if (s === 'fechou' && (!g('vPlano').value || !g('vCiclo').value || !g('vValor').value)) { erro.textContent = 'Preencha o plano, o pagamento e o valor.'; return; }
       if (!FINAL[s] && (!g('vPasso').value.trim() || !g('vData').value)) { erro.textContent = 'Preencha o próximo passo e a data.'; return; }
       b.disabled = true;
-      var body = { canal: g('vCanal').value, resultado: s === 'tentando' || s === 'descartado' ? 'outro' : s, status: s, nota: nota,
+      var body = { canal: g('vCanal').value, resultado: s === 'tentando' ? 'outro' : s === 'descartado' ? g('vDesc').value : s, status: s, nota: nota,
         proximo_passo: g('vPasso').value.trim() || null, proximo_em: g('vData').value || null };
       // O plano e o valor entram antes: se a etapa falhar, a pessoa tenta de novo sem perder nada.
       var venda = s === 'fechou' ? api('/crm-zelus/leads/' + id, { method: 'PATCH', body: { faixa: g('vPlano').value, ciclo: g('vCiclo').value, valor: Number(g('vValor').value) } }) : Promise.resolve();
@@ -1140,7 +1144,7 @@
       '<details class="f-mais"' + (l.status === 'fechou' || Number(l.valor) > 0 ? ' open' : '') + '><summary>Plano e valor da venda</summary>' +
       '<div class="duas"><div><label for="eFaixa">Plano</label><select id="eFaixa">' + opcoes(FAIXAS.map(function (x) { return [x[0], x[1]]; }), l.faixa, 'Escolha') + '</select></div>' +
       '<div><label for="eCiclo">Pagamento</label><select id="eCiclo">' + opcoes([['mensal', 'Mensal'], ['anual', 'Anual']], l.ciclo, 'Escolha') + '</select></div></div>' +
-      '<label for="eValor">Valor fechado (R$)</label><input type="number" step="0.01" min="0" id="eValor" value="' + (l.valor != null ? esc(l.valor) : '') + '"></details>' +
+      '<label for="eValor">Valor da venda (R$)</label><input type="number" step="0.01" min="0" id="eValor" value="' + (l.valor != null ? esc(l.valor) : '') + '"></details>' +
       '<button class="btn cheio claro" id="bSalvar">Salvar alterações</button><div class="erro" id="eErro" role="alert"></div>' +
       '<h3 class="f-sobre">Sobre a clínica</h3><dl class="dados">' +
       (l.prioridade ? '<dt>Prioridade</dt><dd>' + esc(l.prioridade) + '</dd>' : '') +
@@ -1438,16 +1442,18 @@
       });
       var max = Math.max.apply(null, porDia.map(function (p) { return p[1]; }).concat([1]));
 
-      // por pessoa
+      // por pessoa. Venda só conta para quem é cliente hoje, uma vez por clínica.
+      var cliente = {};
+      fechados.forEach(function (l) { cliente[l.id] = 1; });
       var pessoas = {};
       ints.forEach(function (i) {
         var n = i.usuario ? i.usuario.nome : 'Drigo';
-        var p = pessoas[n] = pessoas[n] || { t: 0, conv: 0, demo: 0, prop: 0, fech: 0, ult: '' };
+        var p = pessoas[n] = pessoas[n] || { t: 0, conv: 0, demo: 0, prop: 0, fech: {}, ult: '' };
         p.t++;
         if (['conversou', 'interessado', 'pediu_retorno'].indexOf(i.resultado) >= 0) p.conv++;
         if (i.resultado === 'demo_marcada') p.demo++;
         if (i.resultado === 'proposta_enviada' || i.status_depois === 'proposta_enviada') p.prop++;
-        if (i.resultado === 'fechou') p.fech++;
+        if (i.resultado === 'fechou' && i.lead && cliente[i.lead.id]) p.fech[i.lead.id] = 1;
         if (!p.ult || i.created_at > p.ult) p.ult = i.created_at;
       });
 
@@ -1468,18 +1474,18 @@
         kpi(conta('demo_marcada'), 'demonstrações marcadas') +
         kpi(conta('proposta_enviada'), 'propostas enviadas') +
         kpi(conta('em_teste'), 'em teste') +
-        kpi(fechados.length, 'fecharam') +
-        kpi(brl(mrr), 'receita mensal fechada') +
+        kpi(fechados.length, 'converteram') +
+        kpi(brl(mrr), 'receita mensal dos clientes') +
         '</div>' +
         '<div class="cards"><div>' +
-        semanasHtml(r.interacoes) +
+        semanasHtml(r.interacoes, cliente) +
         '<div class="card"><h3>Tentativas por dia (14 dias)</h3><div class="barras">' + porDia.map(function (p) {
           return '<div><em>' + (p[1] || '') + '</em><i style="height:' + Math.round(p[1] / max * 100) + '%"></i><small>' + dataBr(p[0]) + '</small></div>';
         }).join('') + '</div></div>' +
-        '<div class="card"><h3>Por pessoa</h3><table class="tab"><thead><tr><th>Quem</th><th>Tentativas</th><th>Conversas</th><th>Demos</th><th>Propostas</th><th>Fechou</th><th>Última</th></tr></thead><tbody>' +
+        '<div class="card"><h3>Por pessoa</h3><table class="tab"><thead><tr><th>Quem</th><th>Tentativas</th><th>Conversas</th><th>Demos</th><th>Propostas</th><th>Converteu</th><th>Última</th></tr></thead><tbody>' +
         (Object.keys(pessoas).length ? Object.keys(pessoas).map(function (n) {
           var p = pessoas[n];
-          return '<tr><td>' + esc(n) + '</td><td>' + p.t + '</td><td>' + p.conv + '</td><td>' + p.demo + '</td><td>' + p.prop + '</td><td>' + p.fech + '</td><td>' + quando(p.ult) + '</td></tr>';
+          return '<tr><td>' + esc(n) + '</td><td>' + p.t + '</td><td>' + p.conv + '</td><td>' + p.demo + '</td><td>' + p.prop + '</td><td>' + Object.keys(p.fech).length + '</td><td>' + quando(p.ult) + '</td></tr>';
         }).join('') : '<tr><td colspan="7" class="sub">Nenhuma tentativa no período.</td></tr>') + '</tbody></table></div>' +
         '<div class="card"><h3>Como foram as tentativas</h3><table class="tab"><tbody>' +
         (Object.keys(res).length ? Object.keys(res).sort(function (a, b) { return res[b] - res[a]; }).map(function (k) { return '<tr><td>' + esc(rotulo(RESULTADOS, k)) + '</td><td>' + res[k] + '</td></tr>'; }).join('') : '<tr><td class="sub">Nada ainda.</td></tr>') +
@@ -1493,7 +1499,7 @@
             (i.lead ? '<a data-id="' + esc(i.lead.id) + '">' + esc(i.lead.nome) + '</a> ' : '') + '<span>' + esc(rotulo(RESULTADOS, i.resultado)) + '</span>' +
             (i.email_assunto ? '<div>E-mail: ' + esc(i.email_assunto) + '</div>' : (i.nota ? '<div>' + esc(i.nota) + '</div>' : '')) + '</li>';
         }).join('') : '<li class="sub">Nenhuma atividade no período.</li>') + '</ul></div>' +
-        (fechados.length ? '<div class="card"><h3>Fechamentos</h3><table class="tab"><tbody>' + fechados.map(function (l) {
+        (fechados.length ? '<div class="card"><h3>Clientes convertidos</h3><table class="tab"><tbody>' + fechados.map(function (l) {
           return '<tr><td><a data-id="' + esc(l.id) + '" style="cursor:pointer;font-weight:700">' + esc(l.nome) + '</a></td><td>' + esc(rotulo(FAIXAS.map(function (x) { return [x[0], x[1]]; }), l.faixa)) + ' · ' + esc(l.ciclo || '') + '</td><td>' + (l.valor != null ? brl(l.valor) : '') + '</td></tr>';
         }).join('') + '</tbody></table></div>' : '') +
         '</div></div>';
@@ -1503,7 +1509,7 @@
   }
   // Painel semanal: cada semana (segunda a domingo) com o que a equipe fez e o que andou no funil.
   // Demonstração, proposta, teste e fechamento contam clínicas diferentes que chegaram à etapa na semana.
-  function semanasHtml(interacoes) {
+  function semanasHtml(interacoes, cliente) {
     var seg = function (iso) {
       var d = new Date(new Date(iso).getTime() - 3 * 3600000); d.setUTCHours(12, 0, 0, 0);
       d.setUTCDate(d.getUTCDate() - (d.getUTCDay() + 6) % 7); return d.toISOString().slice(0, 10);
@@ -1522,11 +1528,11 @@
       if (lead && i.status_depois === 'demo_marcada') s.demo[lead] = 1;
       if (lead && i.status_depois === 'proposta_enviada') s.prop[lead] = 1;
       if (lead && i.status_depois === 'em_teste') s.teste[lead] = 1;
-      if (lead && i.status_depois === 'fechou') s.fech[lead] = 1;
+      if (lead && cliente[lead] && i.status_depois === 'fechou') s.fech[lead] = 1;
     });
     var ks = Object.keys(sem).sort().reverse().slice(0, 5);
     var n = function (o) { return Object.keys(o).length; };
-    return '<div class="card"><h3>Semana a semana</h3><table class="tab"><thead><tr><th>Semana</th><th>Tentativas</th><th>Conversas</th><th>Respostas reais</th><th>Automáticas</th><th>Demos</th><th>Propostas</th><th>Testes</th><th>Fechou</th></tr></thead><tbody>' +
+    return '<div class="card"><h3>Semana a semana</h3><table class="tab"><thead><tr><th>Semana</th><th>Tentativas</th><th>Conversas</th><th>Respostas reais</th><th>Automáticas</th><th>Demos</th><th>Propostas</th><th>Testes</th><th>Converteu</th></tr></thead><tbody>' +
       (ks.length ? ks.map(function (k) {
         var s = sem[k];
         return '<tr><td>' + dataBr(k) + '</td><td>' + s.t + '</td><td>' + s.conv + '</td><td>' + s.real + '</td><td>' + s.auto + '</td><td>' + n(s.demo) + '</td><td>' + n(s.prop) + '</td><td>' + n(s.teste) + '</td><td>' + n(s.fech) + '</td></tr>';
