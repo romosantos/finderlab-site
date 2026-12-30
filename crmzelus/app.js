@@ -979,15 +979,73 @@
     st.leads.unshift(lead);
   }
 
-  // Conversa do WhatsApp do Drigo em formato de chat (Drigo à direita, clínica à esquerda).
-  function conversaHtml(l, msgs) {
-    if (!msgs || !msgs.length) return '';
-    return '<section><h3>Conversa no WhatsApp (' + msgs.length + ')</h3><div class="chat">' + msgs.map(function (m) {
-      var eu = m.direcao === 'enviada';
-      var marca = m.tipo === 'golpe' ? ' <span class="tag-auto golpe">Golpe</span>' : m.tipo === 'automatica' ? ' <span class="tag-auto">Resposta automática</span>' : '';
-      return '<div class="bolha ' + (eu ? 'drigo' : 'clinica') + (m.tipo ? ' auto' : '') + '"><div class="autor">' + (eu ? 'Drigo' : esc(l.contato || 'Clínica')) + ' · ' + quando(m.enviada_em) + marca + '</div>' +
-        '<div class="txt">' + esc(m.texto) + '</div></div>';
-    }).join('') + '</div></section>';
+  // Tudo o que aconteceu com a clínica numa linha do tempo só: WhatsApp, e-mail, ligações e avisos do Drigo.
+  function linhaDoTempo(l, hist, msgs) {
+    msgs = msgs || [];
+    var itens = [], horaMsg = {};
+    msgs.forEach(function (m) {
+      horaMsg[new Date(m.enviada_em).getTime()] = 1;
+      var r = String(m.texto || '').match(/^\[([^,\]]+), WhatsApp [^\]]+\]\s*/), eu = m.direcao === 'enviada';
+      itens.push({ em: m.enviada_em, tipo: eu ? 'nossa' : 'clinica', msg: 1, drigo: eu && !r, auto: m.tipo, canal: 'WhatsApp',
+        autor: eu ? (r ? r[1] : 'Drigo') : (l.contato || 'Clínica'), texto: r ? m.texto.slice(r[0].length) : m.texto });
+    });
+    var repete = function (nota) {
+      return itens.some(function (i) { var t = String(i.texto || '').trim(); return i.msg && t.length > 25 && nota.length < t.length + 160 && nota.indexOf(t.slice(0, 60)) >= 0; });
+    };
+    var etapa = '', avisoAnterior = '';
+    hist.slice().sort(function (a, b) { return a.created_at < b.created_at ? -1 : 1; }).forEach(function (h) {
+      var nota = String(h.nota || '').trim(), dr = ehDrigo(h);
+      var mudou = h.status_depois && h.status_depois !== etapa ? h.status_depois : '';
+      if (h.status_depois) etapa = h.status_depois;
+      var quem = h.usuario ? h.usuario.nome.split(' ')[0] : dr ? 'Drigo' : '';
+      if (h.email_assunto) {
+        var veio = h.email_direcao === 'recebido';
+        itens.push({ em: h.created_at, tipo: veio ? 'clinica' : 'nossa', canal: 'E-mail', autor: veio ? (l.contato || 'Clínica') : quem || 'Equipe', assunto: h.email_assunto, para: h.email_para, texto: nota, aberto: veio });
+        return;
+      }
+      // Com a conversa gravada, os registros que só repetem as mensagens não entram.
+      if (msgs.length && h.canal === 'whatsapp' && (repete(nota) || horaMsg[new Date(h.created_at).getTime()] || (dr && /^(Drigo enviou a mensagem de abertura|A clínica respondeu no WhatsApp do Drigo)/.test(nota)))) return;
+      if (h.canal === 'whatsapp' && h.resultado === 'enviado' && nota.length > 60 && /^(ol[áa]|oi|bom dia|boa tarde|boa noite)(?=[\s,!.])/i.test(nota)) {
+        itens.push({ em: h.created_at, tipo: 'nossa', drigo: dr, canal: 'WhatsApp', autor: quem || 'Equipe', texto: nota });
+        return;
+      }
+      if (dr && (!nota || /^Drigo/.test(nota)) && nota.length < 140) {
+        if (nota === avisoAnterior) return;
+        avisoAnterior = nota;
+        itens.push({ em: h.created_at, tipo: 'aviso', texto: nota || rotulo(RESULTADOS, h.resultado) });
+        return;
+      }
+      itens.push({ em: h.created_at, tipo: 'evento', canal: rotulo(CANAIS, h.canal), titulo: tituloEvento(h),
+        autor: (dr && !/^Drigo/.test(nota) ? 'Registro' : quem) || (h.canal === 'email' && h.email_direcao === 'recebido' ? 'Clínica' : 'Registro anterior'), texto: nota.toLowerCase() === 'mensagem enviada' ? '' : nota, etapa: mudou });
+    });
+    return itens.sort(function (a, b) { return new Date(a.em) - new Date(b.em); });
+  }
+  function tituloEvento(h) {
+    var r = rotulo(RESULTADOS, h.resultado);
+    if (h.canal === 'outro') return h.resultado === 'outro' ? 'Anotação' : r;
+    if (h.resultado === 'outro' || (h.canal === 'ligacao' && h.resultado === 'enviado')) return rotulo(CANAIS, h.canal);
+    return rotulo(CANAIS, h.canal) + ': ' + r.toLowerCase();
+  }
+  function telBonito(t) {
+    var d = digitos(t).replace(/^55(?=\d{10,11}$)/, '');
+    return d.length === 11 ? '(' + d.slice(0, 2) + ') ' + d.slice(2, 7) + '-' + d.slice(7) : d.length === 10 ? '(' + d.slice(0, 2) + ') ' + d.slice(2, 6) + '-' + d.slice(6) : String(t || '');
+  }
+  function conversaHtml(l, hist, msgs) {
+    var itens = linhaDoTempo(l, hist, msgs), dia = '';
+    if (!itens.length) return '<div class="conv-vazia"><b>Nenhum contato ainda.</b><br>Comece por uma ligação ou uma mensagem, nos botões abaixo.</div>';
+    return itens.map(function (i) {
+      var d = new Date(i.em), rot = d.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo', day: 'numeric', month: 'long' });
+      var hora = d.toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' });
+      var sep = rot !== dia ? '<div class="cv-dia">' + rot + '</div>' : '';
+      dia = rot;
+      if (i.tipo === 'aviso') return sep + '<div class="cv-aviso">' + esc(i.texto) + '</div>';
+      if (i.tipo === 'evento') return sep + '<div class="cv-evento"><div class="cv-ev-topo"><b>' + esc(i.titulo) + '</b><span>' + esc(i.autor) + ', ' + hora + '</span></div>' +
+        (i.texto ? '<div class="cv-txt">' + esc(i.texto) + '</div>' : '') + (i.etapa ? '<div class="cv-etapa">Foi para ' + chip(i.etapa) + '</div>' : '') + '</div>';
+      var marca = i.auto === 'golpe' ? ' <span class="tag-auto golpe">Golpe</span>' : i.auto === 'automatica' ? ' <span class="tag-auto">Resposta automática</span>' : '';
+      return sep + '<div class="cv-msg ' + i.tipo + (i.drigo ? ' drigo' : '') + (i.auto ? ' auto' : '') + '"><div class="cv-autor">' + esc(i.autor) + ' · ' + i.canal + marca + '</div>' +
+        (i.assunto ? '<details' + (i.aberto ? ' open' : '') + '><summary>' + esc(i.assunto) + '</summary><div class="cv-txt">' + esc(i.texto) + '</div></details>' : '<div class="cv-txt">' + esc(i.texto) + '</div>') +
+        '<div class="cv-hora">' + hora + '</div></div>';
+    }).join('');
   }
 
   function desenharFicha(l, hist, msgs) {
@@ -997,86 +1055,105 @@
     var insta = l.instagram ? (l.instagram.indexOf('http') === 0 ? l.instagram : 'https://instagram.com/' + l.instagram.replace(/^@/, '')) : '';
     var site = l.site ? (l.site.indexOf('http') === 0 ? l.site : 'https://' + l.site) : '';
     var canal = 'ligacao';
+    var titulo = function (t) { return '<div class="pn-topo"><h3>' + t + '</h3><button type="button" class="link" data-recolher>Recolher</button></div>'; };
 
-    camada.innerHTML = '<div class="fundo"></div><aside class="ficha">' +
-      '<header><h2>' + esc(l.nome) + '</h2><div class="sub">' + esc([l.tipo, l.bairro, l.cidade].filter(Boolean).join(' · ')) +
-      (l.nota ? ' · ★ ' + esc(l.nota) + ' (' + esc(l.avaliacoes || 0) + ' avaliações)' : '') + '</div>' +
-      '<div class="acoes">' +
-      (l.telefone ? '<a class="btn" href="tel:' + esc(digitos(l.telefone)) + '">Ligar ' + esc(l.telefone) + '</a>' : '') +
-      (zap ? '<a class="btn cyan" target="_blank" rel="noopener" href="' + zap + '">WhatsApp' + (numeroDoPasso(l) ? ' ' + esc(numeroDoPasso(l)) : '') + '</a>' : '') +
-      (insta ? '<a class="btn claro" target="_blank" rel="noopener" href="' + esc(insta) + '">Instagram</a>' : '') +
-      (site ? '<a class="btn claro" target="_blank" rel="noopener" href="' + esc(site) + '">Site</a>' : '') +
-      '<button type="button" class="btn cyan" id="bEmail">E-mail</button>' +
-      '<a class="btn claro" target="_blank" rel="noopener" href="' + maps + '">Mapa</a>' +
-      '</div><button class="fechar" aria-label="Fechar">×</button></header>' +
+    camada.innerHTML = '<div class="fundo"></div><aside class="ficha larga">' +
+      '<header><h2>' + esc(l.nome) + ' <span id="fChip">' + chip(l.status) + '</span></h2><div class="sub">' + esc([l.contato, l.bairro, l.cidade].filter(Boolean).join(' · ')) +
+      (l.nota ? ' · ★ ' + esc(l.nota) + ' (' + esc(l.avaliacoes || 0) + ')' : '') + '</div>' +
+      '<div class="f-passo">' + (l.proximo_passo || l.proximo_em ? '<b>Próximo passo' + (l.proximo_em ? ', ' + proximo(l).replace('>Hoje<', '>hoje<') : '') + ':</b> ' + esc(l.proximo_passo || 'sem descrição') : '<b>Sem próximo passo marcado.</b>') + '</div>' +
+      '<button class="fechar" aria-label="Fechar">×</button></header>' +
       barraCorrida(l.id) +
-      (l.resposta_pendente_em
-        ? '<section class="aviso-resp"><h3>Resposta nova por ' + (l.resposta_canal === 'email' ? 'e-mail' : 'WhatsApp') + ' · ' + quando(l.resposta_pendente_em) + '</h3>' +
-          (l.resposta_trecho ? '<div class="resp-trecho">“' + esc(l.resposta_trecho) + '”</div>' : '') +
-          '<p class="sub">Responda e registre a tentativa abaixo, ou marque como tratada se não precisa de ação.</p>' +
-          '<div class="resp-botoes"><button type="button" class="btn" id="bIA">Sugerir resposta com IA</button>' +
-          '<button type="button" class="btn claro" id="bTratada">Marcar como tratada</button></div>' +
-          '<div id="iaBox"></div></section>'
-        : '') +
-      (zap && !l.resposta_pendente_em ? '<section id="sZap"><h3>Mensagem pronta no WhatsApp</h3>' +
-        '<label for="zModelo">Modelo</label><select id="zModelo">' + opcoes(zapModelosVisiveis().map(function (m) { return [m[0], m[1]]; }), zapChave(l)) + '</select>' +
-        '<textarea id="zTexto" style="min-height:110px"></textarea>' +
-        '<div class="resp-botoes"><a class="btn cyan" id="zAbrir" target="_blank" rel="noopener" href="#">Abrir no WhatsApp</a></div>' +
-        '<div class="fi-confirma" id="zConf" hidden>Mandou a mensagem? <button type="button" class="btn cheio" id="zReg">Sim, registrar</button>' +
-        '<button type="button" class="btn claro" id="zNao">Não mandei</button></div><div class="erro" id="zErro"></div></section>' : '') +
+      '<div class="f-abas"><button type="button" class="on" data-lado="conversa">Conversa</button><button type="button" data-lado="dados">Dados da clínica</button></div>' +
+      '<div class="f-corpo"><div class="f-conversa">' +
+      '<div class="cv" id="cv" tabindex="0" aria-label="Histórico da conversa">' + conversaHtml(l, hist, msgs) + '</div>' +
 
-      '<section id="sEmail" hidden><h3>Enviar e-mail</h3>' +
+      (l.resposta_pendente_em
+        ? '<div class="f-espera"><span><b>Esperando a sua resposta</b> desde ' + quando(l.resposta_pendente_em) + '</span>' +
+          '<button type="button" class="btn" id="bIA">Sugerir resposta com IA</button>' +
+          '<button type="button" class="btn claro" id="bTratada">Não precisa responder</button></div>'
+        : '') +
+
+      '<div class="f-painel" id="pIA" hidden>' + titulo('Resposta sugerida') + '<div id="iaBox"></div></div>' +
+
+      (zap ? '<div class="f-painel" id="pZap" hidden>' + titulo('WhatsApp para ' + esc(telBonito(zapNumero(l)))) +
+        '<label for="zModelo">Mensagem pronta</label><select id="zModelo">' + opcoes(zapModelosVisiveis().map(function (m) { return [m[0], m[1]]; }), zapChave(l)) + '</select>' +
+        '<textarea id="zTexto" aria-label="Mensagem" style="min-height:120px;margin-top:8px"></textarea>' +
+        '<div class="resp-botoes"><a class="btn cyan" id="zAbrir" target="_blank" rel="noopener" href="#">Abrir no WhatsApp</a></div>' +
+        '<div class="fi-confirma" id="zConf" hidden>Mandou a mensagem? <button type="button" class="btn" id="zReg">Sim, registrar</button>' +
+        '<button type="button" class="btn claro" id="zNao">Não mandei</button></div><div class="erro" id="zErro" role="alert"></div></div>' : '') +
+
+      '<div class="f-painel" id="pEmail" hidden>' + titulo('E-mail') +
       (st.usuario && st.usuario.email
-        ? '<label for="mModelo">Modelo</label><select id="mModelo">' + opcoes(MODELOS.filter(function (m) { return m[0] !== 'vetfriday' || hoje() <= VET_FRIDAY_ATE; }).map(function (m) { return [m[0], m[1]]; }), l.tentativas ? 'retorno' : (hoje() <= VET_FRIDAY_ATE ? 'vetfriday' : 'primeiro')) + '</select>' +
-          '<label for="mPara">Para</label><input type="text" id="mPara" inputmode="email" value="' + esc(l.email || '') + '" placeholder="email@clinica.com.br">' +
+        ? '<div class="duas"><div><label for="mModelo">Modelo</label><select id="mModelo">' + opcoes(MODELOS.filter(function (m) { return m[0] !== 'vetfriday' || hoje() <= VET_FRIDAY_ATE; }).map(function (m) { return [m[0], m[1]]; }), l.tentativas ? 'retorno' : (hoje() <= VET_FRIDAY_ATE ? 'vetfriday' : 'primeiro')) + '</select></div>' +
+          '<div><label for="mPara">Para</label><input type="text" id="mPara" inputmode="email" value="' + esc(l.email || '') + '" placeholder="email@clinica.com.br"></div></div>' +
           '<label for="mAssunto">Assunto</label><input type="text" id="mAssunto">' +
-          '<label for="mTexto">Mensagem</label><textarea id="mTexto" style="min-height:300px"></textarea>' +
+          '<label for="mTexto">Mensagem</label><textarea id="mTexto" style="min-height:190px"></textarea>' +
           '<div class="duas"><div><label for="mPasso">Próximo passo</label><input type="text" id="mPasso" value="' + esc(l.proximo_passo || sugestao('enviado').passo) + '" placeholder="Ex.: ligar para ver se leu"></div>' +
           '<div><label for="mData">Quando</label><input type="date" id="mData" value="' + esc(l.proximo_em && l.proximo_em > hoje() ? l.proximo_em : sugestao('enviado').em) + '"></div></div>' +
-          '<p class="sub" style="margin:10px 0 0">Sai como ' + esc(st.usuario.email_nome) + ' &lt;' + esc(st.usuario.email) + '&gt;. Se a clínica responder, a resposta aparece na aba Respostas.</p>' +
-          '<button class="btn cheio" id="bEnviar">Enviar e-mail</button><div class="erro" id="mErro"></div>'
-        : '<p class="sub">Seu usuário ainda não tem e-mail de envio. Peça para o Rodrigo cadastrar.</p>') +
-      '</section>' +
+          '<div class="resp-botoes"><button type="button" class="btn cyan" id="bEnviar">Enviar e-mail</button></div><div class="erro" id="mErro" role="alert"></div>' +
+          '<p class="sub">Sai como ' + esc(st.usuario.email_nome) + ' &lt;' + esc(st.usuario.email) + '&gt;.</p>'
+        : '<p class="sub">Seu usuário ainda não tem e-mail de envio. Peça para o Rodrigo cadastrar.</p>') + '</div>' +
 
-      '<section><h3>Registrar tentativa</h3>' +
-      '<div class="canais" id="canais">' + CANAIS.map(function (c) { return '<button type="button" data-c="' + c[0] + '" class="' + (c[0] === canal ? 'on' : '') + '">' + c[1] + '</button>'; }).join('') + '</div>' +
-      '<label for="iRes">Como foi</label><select id="iRes">' + opcoes(RESULTADOS, 'nao_atendeu') + '</select>' +
-      '<label for="iNota">Anotação</label><textarea id="iNota" placeholder="Com quem falou, o que disseram, objeções…"></textarea>' +
+      '<div class="f-painel" id="pReg" hidden>' + titulo('Anotar contato') +
+      '<div class="canais" id="canais" role="group" aria-label="Por onde foi">' + CANAIS.map(function (c) { return '<button type="button" data-c="' + c[0] + '" class="' + (c[0] === canal ? 'on' : '') + '">' + c[1] + '</button>'; }).join('') + '</div>' +
+      '<div class="duas"><div><label for="iRes">Como foi</label><select id="iRes">' + opcoes(RESULTADOS, 'nao_atendeu') + '</select></div>' +
+      '<div><label for="iStatus">Etapa depois</label><select id="iStatus">' + opcoes(STATUS, '', 'Automática') + '</select></div></div>' +
+      '<label for="iNota">O que aconteceu</label><textarea id="iNota" placeholder="Com quem falou, o que disseram, objeções"></textarea>' +
       '<div class="duas"><div><label for="iPasso">Próximo passo <span class="obrig">*</span></label><input type="text" id="iPasso" placeholder="Ex.: ligar de novo, mandar proposta" value=""></div>' +
       '<div><label for="iData">Quando <span class="obrig">*</span></label><input type="date" id="iData" value=""></div></div>' +
-      '<label for="iStatus">Status depois da tentativa</label><select id="iStatus">' + opcoes(STATUS, '', 'Automático pelo resultado') + '</select>' +
-      '<button class="btn cheio" id="bReg">Registrar</button><div class="erro" id="iErro"></div></section>' +
+      '<div class="resp-botoes"><button type="button" class="btn" id="bReg">Salvar contato</button></div><div class="erro" id="iErro" role="alert"></div></div>' +
 
-      '<section><h3>Situação</h3>' +
-      '<div class="duas"><div><label for="eStatus">Status</label><select id="eStatus">' + opcoes(STATUS, l.status) + '</select></div>' +
-      '<div><label for="eContato">Falou com</label><input type="text" id="eContato" value="' + esc(l.contato || '') + '" placeholder="Nome e cargo"></div></div>' +
-      '<div class="duas"><div><label for="eFaixa">Plano (se fechou)</label><select id="eFaixa">' + opcoes(FAIXAS.map(function (x) { return [x[0], x[1]]; }), l.faixa, 'Escolha') + '</select></div>' +
+      '<div class="f-acoes">' +
+      (l.telefone ? '<a class="btn claro" data-painel="pReg" id="bLigar" href="tel:' + esc(digitos(l.telefone)) + '">Ligar <span class="f-num">' + esc(l.telefone) + '</span></a>' : '') +
+      (zap ? '<button type="button" class="btn claro" data-painel="pZap">WhatsApp</button>' : '') +
+      '<button type="button" class="btn claro" data-painel="pEmail">E-mail</button>' +
+      '<button type="button" class="btn claro" data-painel="pReg">Anotar contato</button></div></div>' +
+
+      '<div class="f-dados"><h3>Situação</h3>' +
+      '<label for="eStatus">Etapa</label><select id="eStatus">' + opcoes(STATUS, l.status) + '</select>' +
+      '<label for="eContato">Falou com</label><input type="text" id="eContato" value="' + esc(l.contato || '') + '" placeholder="Nome e cargo">' +
+      '<label for="eTel">Telefone</label><input type="text" id="eTel" value="' + esc(l.telefone || '') + '">' +
+      '<label class="chk f-chk"><input type="checkbox" id="eCel"' + (l.celular ? ' checked' : '') + '> É celular (tem WhatsApp)</label>' +
+      '<label for="eEmail">E-mail</label><input type="text" id="eEmail" value="' + esc(l.email || '') + '">' +
+      '<label for="eObs">Observação</label><textarea id="eObs" style="min-height:96px">' + esc(l.observacao || '') + '</textarea>' +
+      '<details class="f-mais"' + (l.status === 'fechou' || Number(l.valor) > 0 ? ' open' : '') + '><summary>Plano e valor da venda</summary>' +
+      '<div class="duas"><div><label for="eFaixa">Plano</label><select id="eFaixa">' + opcoes(FAIXAS.map(function (x) { return [x[0], x[1]]; }), l.faixa, 'Escolha') + '</select></div>' +
       '<div><label for="eCiclo">Pagamento</label><select id="eCiclo">' + opcoes([['mensal', 'Mensal'], ['anual', 'Anual']], l.ciclo, 'Escolha') + '</select></div></div>' +
-      '<label for="eValor">Valor fechado (R$)</label><input type="number" step="0.01" min="0" id="eValor" value="' + (l.valor != null ? esc(l.valor) : '') + '">' +
-      '<label for="eObs">Observação</label><textarea id="eObs">' + esc(l.observacao || '') + '</textarea>' +
-      '<div class="duas"><div><label for="eTel">Telefone</label><input type="text" id="eTel" value="' + esc(l.telefone || '') + '"></div>' +
-      '<div><label for="eEmail">E-mail</label><input type="text" id="eEmail" value="' + esc(l.email || '') + '"></div></div>' +
-      '<label class="chk" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="eCel"' + (l.celular ? ' checked' : '') + '> O telefone é celular (tem WhatsApp)</label>' +
-      '<button class="btn cheio claro" id="bSalvar">Salvar alterações</button><div class="erro" id="eErro"></div></section>' +
-
-      conversaHtml(l, msgs) +
-      '<section><h3>Histórico (' + hist.length + ')</h3>' +
-      (hist.length ? '<ul class="hist">' + hist.map(function (h) {
-        return '<li' + (ehDrigo(h) ? ' class="drigo"' : '') + '><div class="q">' + quando(h.created_at) + ' · ' + esc(rotulo(CANAIS, h.canal)) + ' · ' + esc(h.usuario ? h.usuario.nome : ehDrigo(h) ? 'Drigo' : h.email_direcao === 'recebido' ? 'Resposta da clínica' : 'Importado da planilha') + '</div>' +
-          '<div class="r">' + esc(rotulo(RESULTADOS, h.resultado)) + (h.status_depois ? ' → ' + esc(rotulo(STATUS, h.status_depois)) : '') + '</div>' +
-          (h.email_assunto
-            ? '<details class="mail"><summary>' + (h.email_direcao === 'recebido' ? 'Resposta de ' : 'Para ') + esc(h.email_para || '') + ' · ' + esc(h.email_assunto) + '</summary><div class="corpo">' + esc(h.nota || '') + '</div></details>'
-            : (h.nota ? '<div>' + esc(h.nota) + '</div>' : '')) + '</li>';
-      }).join('') + '</ul>' : '<p class="sub">Nenhuma tentativa ainda.</p>') + '</section>' +
-
-      '<section><h3>Dados da clínica</h3><dl class="dados">' +
-      '<dt>Prioridade</dt><dd>' + esc(l.prioridade || '') + '</dd>' +
-      '<dt>Endereço</dt><dd>' + esc(l.endereco || '') + '</dd>' +
+      '<label for="eValor">Valor fechado (R$)</label><input type="number" step="0.01" min="0" id="eValor" value="' + (l.valor != null ? esc(l.valor) : '') + '"></details>' +
+      '<button class="btn cheio claro" id="bSalvar">Salvar alterações</button><div class="erro" id="eErro" role="alert"></div>' +
+      '<h3 class="f-sobre">Sobre a clínica</h3><dl class="dados">' +
+      (l.prioridade ? '<dt>Prioridade</dt><dd>' + esc(l.prioridade) + '</dd>' : '') +
       '<dt>Rede</dt><dd>' + esc(l.rede || 'Independente') + '</dd>' +
-      '<dt>Site</dt><dd>' + esc(l.site || '') + '</dd>' +
-      '<dt>Instagram</dt><dd>' + esc(l.instagram || '') + '</dd>' +
-      '</dl></section></aside>';
+      '<dt>Endereço</dt><dd>' + esc(l.endereco || [l.bairro, l.cidade].filter(Boolean).join(', ')) + '</dd></dl>' +
+      '<div class="f-links"><a target="_blank" rel="noopener" href="' + maps + '">Mapa</a>' +
+      (site ? '<a target="_blank" rel="noopener" href="' + esc(site) + '">Site</a>' : '') +
+      (insta ? '<a target="_blank" rel="noopener" href="' + esc(insta) + '">Instagram</a>' : '') + '</div>' +
+      '</div></div></aside>';
     ligarFechar();
+
+    // A conversa abre na mensagem mais recente, e cada ação abre sozinha, abaixo dela.
+    var cv = document.getElementById('cv');
+    var irAoFim = function () { cv.scrollTop = cv.scrollHeight; };
+    irAoFim();
+    var abrirPainel = function (id) {
+      camada.querySelectorAll('.f-painel').forEach(function (p) { p.hidden = p.id !== id; });
+      camada.querySelectorAll('[data-painel]').forEach(function (b) { b.classList.toggle('on', b.dataset.painel === id && b.id !== 'bLigar'); });
+      irAoFim();
+    };
+    camada.querySelectorAll('[data-painel]').forEach(function (b) {
+      b.onclick = function () {
+        var p = document.getElementById(b.dataset.painel);
+        abrirPainel(b.id === 'bLigar' || p.hidden ? p.id : '');
+      };
+    });
+    camada.querySelectorAll('[data-recolher]').forEach(function (b) { b.onclick = function () { abrirPainel(''); }; });
+    camada.querySelectorAll('[data-lado]').forEach(function (b) {
+      b.onclick = function () {
+        camada.querySelector('.ficha').classList.toggle('ve-dados', b.dataset.lado === 'dados');
+        camada.querySelectorAll('[data-lado]').forEach(function (x) { x.classList.toggle('on', x === b); });
+        irAoFim();
+      };
+    });
 
     // fila corrida
     var bPular = document.getElementById('bPular');
@@ -1112,7 +1189,8 @@
     if (bIA) bIA.onclick = function () {
       var box = document.getElementById('iaBox');
       bIA.disabled = true; bIA.textContent = 'Lendo a conversa…';
-      box.innerHTML = '';
+      box.innerHTML = '<p class="sub">Lendo a conversa…</p>';
+      abrirPainel('pIA');
       api('/crm-zelus/leads/' + l.id + '/rascunho', { method: 'POST' })
         .then(function (r) {
           bIA.disabled = false; bIA.textContent = 'Sugerir outra resposta';
@@ -1121,7 +1199,7 @@
             '<div class="ia-resumo"><span class="ia-tag">' + esc(INTENCAO[r.intencao] || 'Resposta') + '</span> ' + esc(r.resumo) + '</div>' +
             '<label for="iaTexto">Rascunho para ' + (ehZap ? 'WhatsApp' : 'e-mail') + ' (revise antes de enviar)</label>' +
             '<textarea id="iaTexto" style="min-height:' + (ehZap ? 120 : 220) + 'px">' + esc(r.texto) + '</textarea>' +
-            '<p class="sub">Próximo passo sugerido: ' + esc(r.proximo_passo) + ', ' + dataBr(maisDiasUteis(hoje(), r.proximo_em_dias || 0)) + '. Já deixei preenchido no registro abaixo.</p>' +
+            '<p class="sub">Próximo passo sugerido: ' + esc(r.proximo_passo) + ', ' + dataBr(maisDiasUteis(hoje(), r.proximo_em_dias || 0)) + '. Já deixei preenchido em "Anotar contato".</p>' +
             '<div class="resp-botoes">' +
             (ehZap && zap ? '<a class="btn cyan" id="iaZap" target="_blank" rel="noopener" href="#">Abrir no WhatsApp</a>' : '') +
             (!ehZap ? '<button type="button" class="btn cyan" id="iaEmail">Usar no e-mail</button>' : '') +
@@ -1139,12 +1217,11 @@
               camada.querySelectorAll('#canais button').forEach(function (x) { x.classList.toggle('on', x.dataset.c === 'whatsapp'); });
               iRes.value = 'conversou';
               document.getElementById('iNota').value = 'Respondi: ' + iaTexto.value;
+              abrirPainel('pReg');
             };
           }
           var iaEmail = document.getElementById('iaEmail');
           if (iaEmail) iaEmail.onclick = function () {
-            var sE = document.getElementById('sEmail');
-            sE.hidden = false;
             var mA = document.getElementById('mAssunto'), mT = document.getElementById('mTexto');
             if (mA && mT) {
               if (r.assunto) mA.value = r.assunto;
@@ -1152,7 +1229,7 @@
               document.getElementById('mPasso').value = r.proximo_passo;
               document.getElementById('mData').value = em;
             }
-            sE.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            abrirPainel('pEmail');
           };
           document.getElementById('iaCopiar').onclick = function (ev) {
             var b = ev.target;
@@ -1189,11 +1266,6 @@
       marcarTratada(l.id, bTratada).then(function () { l.resposta_pendente_em = null; if (!proximoDaCorrida(l.id)) desenharFicha(l, hist, msgs); });
     };
 
-    var sEmail = document.getElementById('sEmail');
-    document.getElementById('bEmail').onclick = function () {
-      sEmail.hidden = !sEmail.hidden;
-      if (!sEmail.hidden) sEmail.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    };
     var mModelo = document.getElementById('mModelo');
     if (mModelo) {
       var mAssunto = document.getElementById('mAssunto'), mTexto = document.getElementById('mTexto'), mexeu = false;
@@ -1255,7 +1327,8 @@
       var body = {
         status: document.getElementById('eStatus').value,
         contato: document.getElementById('eContato').value.trim() || null,
-        faixa: faixa.value || null,
+        // faixa antiga (por número de pets) não está mais na lista: mantém a que estava
+        faixa: faixa.value || (l.faixa && valorFaixa(l.faixa, 'mensal') == null ? l.faixa : null),
         ciclo: ciclo.value || null,
         valor: v === '' ? null : Number(v),
         observacao: document.getElementById('eObs').value.trim() || null,
@@ -1266,6 +1339,7 @@
       api('/crm-zelus/leads/' + l.id, { method: 'PATCH', body: body })
         .then(function (lead) {
           atualizarLocal(lead); refrescarFundo();
+          document.getElementById('fChip').innerHTML = chip(lead.status);
           b.disabled = false; b.textContent = 'Salvo ✓';
           setTimeout(function () { b.textContent = 'Salvar alterações'; }, 1800);
         })
