@@ -3315,6 +3315,12 @@ const crmZelus = require('./lib/crm-zelus-sync').init({
   url: process.env.ZELUS_CRM_INTEGRACAO_URL || '',
   token: perfilVet ? process.env.ZELUS_CRM_INTEGRACAO_TOKEN || '' : '',
 });
+// Demonstrações marcadas na agenda (site, Drigo ou link) entram sozinhas no CRM do Zelus Vet.
+const crmZelusAgenda = require('./lib/crm-zelus-agenda').init({
+  calKey: perfilVet ? CAL_API_KEY : '',
+  token: perfilVet ? process.env.ZELUS_CRM_INTEGRACAO_TOKEN || '' : '',
+  url: process.env.ZELUS_CRM_INTEGRACAO_URL ? process.env.ZELUS_CRM_INTEGRACAO_URL.replace(/\/whatsapp\/?$/, '/agenda') : '',
+});
 console.log('WhatsApp do Drigo: perfil ' + (perfilVet ? 'zelus-vet' : 'maquina'));
 async function dadosDoConvite(phone, history) {
   try {
@@ -4599,7 +4605,7 @@ migrate()
   .then(() => (crmFollowupVet ? crmFollowupVet.migrate() : null))
   .then(() => alertaRodrigo.migrate())
   .then(() => whatsappFollowup.migrate())
-  .then(() => { crmDisparo.start(); if (crmFollowupVet) crmFollowupVet.start(); whatsappFollowup.start(); return app.listen(PORT, () => console.log('maquina-api na porta ' + PORT)); })
+  .then(() => { crmDisparo.start(); if (crmFollowupVet) crmFollowupVet.start(); whatsappFollowup.start(); crmZelusAgenda.start(); return app.listen(PORT, () => console.log('maquina-api na porta ' + PORT)); })
   .catch((err) => {
     console.error('Falha ao preparar o banco', err);
     process.exit(1);
