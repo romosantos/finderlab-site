@@ -417,3 +417,33 @@ main:has(.quadro) { max-width: 1760px; }
 /* Painel: a tabela larga rola dentro do cartão, sem esticar a página. */
 .cards > div { min-width: 0; }
 .cards .card { min-width: 0; overflow-x: auto; }
+
+/* Quem decide e o que foi prometido */
+.fila-item.g-prometido { border-color: #BDEBF7; border-left-color: var(--cyan); background: #F0FBFE; }
+.fila-exp { margin: -4px 0 8px; }
+.ct-prom, .cv-prom { display: inline-block; margin-top: 6px; padding: 2px 8px; border-radius: 999px; background: #CFF3FB; color: #0B4A5C; font-size: 12px; font-weight: 700; }
+.selo { display: inline-block; padding: 3px 10px; border-radius: 999px; background: #EEF1F5; color: #374151; font-size: 12px; font-weight: 700; }
+.selo.ja { background: #DCFCE7; color: #166534; }
+.fila-item .nome .selo { margin-left: 6px; vertical-align: 1px; }
+.qq { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-top: 12px; line-height: 1.45; }
+.qq b { color: var(--ink); overflow-wrap: anywhere; }
+.f-espera.f-prom { background: #EAF7FB; border-top-color: #BDEBF7; }
+.f-espera .erro:empty { display: none; }
+.fi-depois { flex-basis: 100%; font-weight: 400; }
+.perg { font-size: 12px; font-weight: 600; margin: 12px 0 7px; }
+.f-painel .perg + .canais { margin-top: 0; }
+.decide { background: #EAF7FB; border-radius: 12px; padding: 14px; margin-top: 12px; color: var(--ink); }
+.tres { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 10px; }
+.resp-botoes { align-items: center; }
+@media (min-width: 861px) { #pReg { max-height: 82%; } }
+#pReg .resp-botoes { position: sticky; bottom: -16px; margin: 10px 0 -16px; padding: 10px 0 14px; background: #fff; }
+#pReg .erro:not(:empty) { margin-top: 18px; }
+@media (max-width: 860px) {
+  .tres, #pReg .duas, #pZap .duas { grid-template-columns: minmax(0, 1fr); }
+  .f-painel .canais button { min-height: 44px; padding: 8px 14px; }
+  .f-painel .resp-botoes .btn, .f-prom .btn { min-height: 44px; }
+  #bReg { width: 100%; }
+  /* No celular, o painel aberto ocupa a tela; "Recolher" volta para a conversa. */
+  .com-painel .cv, .com-painel .f-espera, .com-painel .f-acoes { display: none; }
+  .com-painel .f-painel { flex: 1; max-height: none; border-top: 0; }
+}
