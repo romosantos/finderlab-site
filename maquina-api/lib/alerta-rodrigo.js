@@ -13,7 +13,7 @@ const MOTIVOS = {
   // Perfil Zelus Vet do WhatsApp (lib/perfil-zelus-vet.js)
   quer_demonstracao: 'Clínica quer ver a demonstração do Zelus Vet',
   quer_testar: 'Clínica vai testar os 14 dias grátis',
-  quer_contratar: 'Clínica quer contratar o anual do Vet Friday',
+  quer_contratar: 'Clínica quer contratar um plano do Zelus Vet',
 };
 
 const DEFINICAO = {

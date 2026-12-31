@@ -18,7 +18,7 @@
     ['demo_marcada', 'Demonstração marcada'],
     ['proposta_enviada', 'Proposta enviada'],
     ['em_teste', 'Em teste'],
-    ['fechou', 'Fechou'],
+    ['fechou', 'Converteu'],
     ['sem_interesse', 'Sem interesse'],
     ['descartado', 'Descartado'],
   ];
@@ -27,13 +27,14 @@
     ['nao_atendeu', 'Não atendeu'],
     ['caixa_postal', 'Caixa postal / recado'],
     ['numero_errado', 'Número errado'],
+    ['encerrou_atividades', 'Encerrou atividades'],
     ['pediu_retorno', 'Pediu para retornar'],
     ['conversou', 'Conversou'],
     ['interessado', 'Interessado'],
     ['demo_marcada', 'Marcou demonstração'],
     ['proposta_enviada', 'Mandou a proposta'],
     ['em_teste', 'Começou o teste'],
-    ['fechou', 'Fechou'],
+    ['fechou', 'Converteu'],
     ['sem_interesse', 'Sem interesse'],
     ['enviado', 'Mensagem enviada'],
     ['voltou', 'E-mail voltou'],
@@ -56,7 +57,7 @@
       '- Escriba de IA: ouve a consulta e entrega anamnese e prontuário prontos para o vet revisar e aprovar. No nosso piloto, foram 8 a 10 minutos a menos por consulta.\n' +
       '- App do tutor: resumo da consulta, receita e lembretes de remédio e vacina. As consultas só para tirar dúvida caíram 30%.\n' +
       '- Leitura de exames: os resultados viram uma linha do tempo de cada paciente.\n\n' +
-      'A condição do Vet Friday: fechando o plano anual até 31 de dezembro, a clínica leva 12 meses pagando 8, à vista ou em até 6x sem juros no cartão. Por exemplo, para até 300 pets cadastrados, o ano sai R$ 792 (6x de R$ 132), em vez de R$ 990. O sistema é o mesmo em todas as faixas; muda só o número de pets. A implantação é guiada, com treinamento da equipe.\n\n' +
+      'A condição do Vet Friday: fechando o plano anual até 31 de dezembro, a clínica leva 12 meses pagando 8, à vista ou em até 6x sem juros no cartão. Por exemplo, no plano Essencial, o ano sai R$ 1.432 (6x de R$ 238,67), em vez de R$ 1.790. Todos os planos têm pets ilimitados. A implantação é guiada, com treinamento da equipe.\n\n' +
       'Antes de pagar qualquer coisa, dá para testar 14 dias grátis com tudo liberado: zelusvet.com.br. Se preferir, marco uma demonstração de 30 minutos no horário de vocês.\n\n' +
       'Se não fizer sentido para vocês, é só responder este e-mail que eu não envio mais nada.\n\n{assinatura}'],
     ['primeiro', 'Primeiro contato', 'Menos tempo no prontuário na {clinica}',
@@ -210,7 +211,8 @@
   /** Registra o envio de WhatsApp (canal whatsapp, resultado enviado) com o próximo passo do modelo. */
   function registrarEnvioZap(l, texto, passo) {
     var em = maisDiasUteis(hoje(), passo === 'Fazer a demonstração' ? 1 : 2);
-    return api('/crm-zelus/leads/' + l.id + '/interacoes', { method: 'POST', body: { canal: 'whatsapp', resultado: 'enviado', nota: texto, proximo_passo: passo, proximo_em: em } });
+    return api('/crm-zelus/leads/' + l.id + '/interacoes', { method: 'POST', body: { canal: 'whatsapp', resultado: 'enviado', nota: texto, proximo_passo: passo, proximo_em: em } })
+      .then(function (r) { contarNaSemana('whatsapp', 'enviado'); return r; });
   }
 
   function chip(s) { return '<span class="chip st-' + esc(s) + '">' + esc(rotulo(STATUS, s)) + '</span>'; }
@@ -282,12 +284,31 @@
 
   // ── estrutura ──────────────────────────────────────────────────────────
   // Próximo passo sugerido pelo resultado (mesma regra da API): ninguém fica sem retorno.
+  // Feriados nacionais (mesma lista da API). A Sexta-feira Santa muda todo ano.
+  var FERIADOS = { '01-01': 1, '04-21': 1, '05-01': 1, '09-07': 1, '10-12': 1, '11-02': 1, '11-15': 1, '11-20': 1, '12-25': 1 };
+  function feriado(dia) {
+    if (FERIADOS[dia.slice(5)]) return true;
+    var y = Number(dia.slice(0, 4)), a = y % 19, b = Math.floor(y / 100), c = y % 100;
+    var h = (19 * a + b - Math.floor(b / 4) - Math.floor((8 * b + 13) / 25) + 15) % 30;
+    var l = (32 + 2 * (b % 4) + 2 * Math.floor(c / 4) - h - (c % 4)) % 7;
+    var n = h + l - 7 * Math.floor((a + 11 * h + 22 * l) / 451) + 114;
+    return dia === new Date(Date.UTC(y, Math.floor(n / 31) - 1, (n % 31) + 1) - 2 * 86400000).toISOString().slice(0, 10);
+  }
+  // O resumo "Sua semana" acompanha o que acabou de ser registrado, sem recarregar a página.
+  function contarNaSemana(canal, resultado) {
+    var s = st.semana;
+    if (!s) return;
+    s.tentativas++;
+    s.por_canal = s.por_canal || {};
+    s.por_canal[canal] = (s.por_canal[canal] || 0) + 1;
+    if (['conversou', 'interessado', 'pediu_retorno', 'demo_marcada', 'proposta_enviada', 'em_teste', 'fechou', 'sem_interesse'].indexOf(resultado) >= 0) s.conversas++;
+  }
   function maisDiasUteis(data, n) {
     var d = new Date(data + 'T12:00:00Z');
-    while (n > 0) { d.setUTCDate(d.getUTCDate() + 1); var w = d.getUTCDay(); if (w !== 0 && w !== 6) n--; }
+    while (n > 0) { d.setUTCDate(d.getUTCDate() + 1); var w = d.getUTCDay(); if (w !== 0 && w !== 6 && !feriado(d.toISOString().slice(0, 10))) n--; }
     return d.toISOString().slice(0, 10);
   }
-  var ENCERRA = { fechou: 1, sem_interesse: 1, numero_errado: 1 };
+  var ENCERRA = { fechou: 1, sem_interesse: 1, numero_errado: 1, encerrou_atividades: 1 };
   function sugestao(resultado) {
     var h = hoje();
     var t = {
@@ -324,7 +345,8 @@
     GRUPOS_FILA.forEach(function (g, i) { ordem[g[0]] = i; });
     var itens = [];
     st.leads.forEach(function (l) {
-      if (l.status === 'fechou' || l.status === 'sem_interesse' || l.status === 'descartado') return;
+      // Quem já disse não ou já é cliente só entra se escreveu de novo.
+      if ((l.status === 'fechou' || l.status === 'sem_interesse' || l.status === 'descartado') && !l.resposta_pendente_em) return;
       var g = null;
       if (l.resposta_pendente_em) g = 'resposta';
       else if (l.pediu_retorno && l.proximo_em && l.proximo_em <= h) g = 'retorno';
@@ -401,7 +423,7 @@
     ['responderam', 'Responderam', ['conversou'], 'Alguém conversou com a gente'],
     ['evoluiram', 'Evoluíram', ['interessado'], 'Mostraram interesse'],
     ['apresentacao', 'Em apresentação', ['demo_marcada', 'proposta_enviada', 'em_teste'], 'Demonstração, proposta ou teste'],
-    ['fecharam', 'Fecharam', ['fechou'], 'Viraram clientes'],
+    ['fecharam', 'Converteram', ['fechou'], 'Viraram clientes'],
     ['nao', 'Sem interesse', ['sem_interesse'], 'Disseram não'],
   ];
   var FINAL = { fechou: 1, sem_interesse: 1, descartado: 1 };
@@ -515,7 +537,7 @@
 
   var MOTIVOS = ['Já usa outro sistema', 'Achou caro', 'Não é o momento', 'Não respondeu a nenhuma tentativa', 'Outro motivo'].map(function (m) { return [m, m]; });
   /** Muda a clínica de etapa e registra no histórico o que aconteceu. */
-  function moverCartao(id, etapa) {
+  function moverCartao(id, etapa, voltarParaFicha) {
     var l = st.leads.filter(function (y) { return y.id === id; })[0];
     if (!l) return;
     var destinos = STATUS.filter(function (s) { return s[0] !== 'nao_contatado' && s[0] !== l.status; });
@@ -531,9 +553,10 @@
     camada.innerHTML = '<div class="fundo"></div><aside class="ficha"><header><h2>Mover ' + esc(l.nome) + '</h2><div class="sub">Agora em: ' + esc(rotulo(STATUS, l.status)) + '</div><button class="fechar" aria-label="Fechar">×</button></header>' +
       '<section><label for="vStatus">Nova etapa</label><select id="vStatus">' + opcoes(destinos, sel) + '</select>' +
       '<div id="vNao"><label for="vMotivo">Por quê</label><select id="vMotivo">' + opcoes(MOTIVOS, '', 'Escolha o motivo') + '</select></div>' +
+      '<div id="vDescarte"><label for="vDesc">Por que descartar</label><select id="vDesc">' + opcoes([['encerrou_atividades', 'Encerrou atividades'], ['numero_errado', 'Número errado'], ['outro', 'Outro motivo (escreva abaixo)']], '', 'Escolha o motivo') + '</select></div>' +
       '<div id="vVenda"><div class="duas"><div><label for="vPlano">Plano</label><select id="vPlano">' + opcoes(FAIXAS.map(function (x) { return [x[0], x[1]]; }), '', 'Escolha') + '</select></div>' +
       '<div><label for="vCiclo">Pagamento</label><select id="vCiclo">' + opcoes([['mensal', 'Mensal'], ['anual', 'Anual']], '', 'Escolha') + '</select></div></div>' +
-      '<label for="vValor">Valor fechado (R$)</label><input type="number" step="0.01" min="0" id="vValor"></div>' +
+      '<label for="vValor">Valor da venda (R$)</label><input type="number" step="0.01" min="0" id="vValor"></div>' +
       '<div class="duas"><div><label for="vCanal">Por onde foi o contato</label><select id="vCanal">' + opcoes(CANAIS, 'ligacao') + '</select></div></div>' +
       '<label for="vNota">O que aconteceu</label><textarea id="vNota" placeholder="Com quem falou e o que combinaram"></textarea>' +
       '<div id="vProx" class="duas"><div><label for="vPasso">Próximo passo</label><input type="text" id="vPasso"></div><div><label for="vData">Quando</label><input type="date" id="vData"></div></div>' +
@@ -542,7 +565,7 @@
     var g = function (x) { return document.getElementById(x); };
     var ajustar = function () {
       var s = g('vStatus').value, sg = sugestao(s === 'tentando' ? 'outro' : s);
-      g('vNao').hidden = s !== 'sem_interesse'; g('vVenda').hidden = s !== 'fechou'; g('vProx').hidden = !!FINAL[s];
+      g('vNao').hidden = s !== 'sem_interesse'; g('vDescarte').hidden = s !== 'descartado'; g('vVenda').hidden = s !== 'fechou'; g('vProx').hidden = !!FINAL[s];
       g('vPasso').value = !FINAL[s] && sg ? sg.passo : ''; g('vData').value = !FINAL[s] && sg ? sg.em : '';
     };
     g('vStatus').onchange = ajustar; ajustar();
@@ -552,16 +575,19 @@
       var s = g('vStatus').value, erro = g('vErro'), b = g('vOk'), nota = g('vNota').value.trim();
       erro.textContent = '';
       if (s === 'sem_interesse') { if (!g('vMotivo').value) { erro.textContent = 'Escolha o motivo.'; return; } nota = 'Motivo: ' + g('vMotivo').value + (nota ? '. ' + nota : ''); }
+      if (s === 'descartado' && !g('vDesc').value) { erro.textContent = 'Escolha o motivo.'; return; }
+      if (s === 'descartado' && g('vDesc').value === 'outro' && !nota) { erro.textContent = 'Escreva o motivo.'; return; }
       if (s === 'fechou' && (!g('vPlano').value || !g('vCiclo').value || !g('vValor').value)) { erro.textContent = 'Preencha o plano, o pagamento e o valor.'; return; }
       if (!FINAL[s] && (!g('vPasso').value.trim() || !g('vData').value)) { erro.textContent = 'Preencha o próximo passo e a data.'; return; }
       b.disabled = true;
-      var body = { canal: g('vCanal').value, resultado: s === 'tentando' || s === 'descartado' ? 'outro' : s, status: s, nota: nota,
+      var body = { canal: g('vCanal').value, resultado: s === 'tentando' ? 'outro' : s === 'descartado' ? g('vDesc').value : s, status: s, nota: nota,
         proximo_passo: g('vPasso').value.trim() || null, proximo_em: g('vData').value || null };
       // O plano e o valor entram antes: se a etapa falhar, a pessoa tenta de novo sem perder nada.
       var venda = s === 'fechou' ? api('/crm-zelus/leads/' + id, { method: 'PATCH', body: { faixa: g('vPlano').value, ciclo: g('vCiclo').value, valor: Number(g('vValor').value) } }) : Promise.resolve();
       venda.then(function () { return api('/crm-zelus/leads/' + id + '/interacoes', { method: 'POST', body: body }); })
         .then(function (r) {
-          atualizarLocal(r.lead); camada.innerHTML = ''; refrescarFundo();
+          contarNaSemana(body.canal, body.resultado); atualizarLocal(r.lead); camada.innerHTML = ''; refrescarFundo();
+          if (voltarParaFicha) abrirFicha(id);
           avisar(l.nome + ': agora em ' + rotulo(STATUS, s));
         })
         .catch(function (err) { b.disabled = false; erro.textContent = err.message; });
@@ -658,7 +684,7 @@
       '<p class="contagem">' + lista.length + ' clínica(s)</p>' +
       '<div class="lista"><div class="linha cab"><div></div><div>Clínica</div><div>Telefone</div><div>Status</div><div>Próximo passo</div><div>Última tentativa</div></div>' +
       (lista.length ? lista.slice(0, st.limite).map(linhaHtml).join('') : '<div class="vazio">Nenhuma clínica com esses filtros.</div>') +
-      '</div>' + (lista.length > st.limite ? '<button class="btn claro mais" id="bMais">Mostrar mais (' + (lista.length - st.limite) + ')</button>' : '');
+      '</div><div id="caixaMais"></div>';
 
     var q = document.getElementById('fQ');
     q.oninput = function () { f.q = q.value; st.limite = 100; atualizarLista(); };
@@ -674,8 +700,7 @@
     if (bResp) bResp.onclick = function () { f.drigo = f.drigo === 'respondeu' ? '' : 'respondeu'; st.limite = 100; contatos(); };
     c.querySelectorAll('[data-st]').forEach(function (b) { b.onclick = function () { f.status = f.status === b.dataset.st ? '' : b.dataset.st; contatos(); }; });
     document.getElementById('bNovo').onclick = novaClinica;
-    var bm = document.getElementById('bMais');
-    if (bm) bm.onclick = function () { st.limite += 200; contatos(); };
+    botaoMais(lista);
     ligarLinhas(c);
   }
 
@@ -686,9 +711,17 @@
     var box = c.querySelector('.lista');
     box.innerHTML = '<div class="linha cab"><div></div><div>Clínica</div><div>Telefone</div><div>Status</div><div>Próximo passo</div><div>Última tentativa</div></div>' +
       (lista.length ? lista.slice(0, st.limite).map(linhaHtml).join('') : '<div class="vazio">Nenhuma clínica com esses filtros.</div>');
-    var bm = document.getElementById('bMais');
-    if (bm) bm.remove();
+    botaoMais(lista);
     ligarLinhas(c);
+  }
+
+  // Acompanha a busca: sempre diz quantas clínicas ainda não aparecem.
+  function botaoMais(lista) {
+    var caixa = document.getElementById('caixaMais');
+    if (!caixa) return;
+    var resto = lista.length - st.limite;
+    caixa.innerHTML = resto > 0 ? '<button type="button" class="btn claro mais" id="bMais">Mostrar mais (' + resto + ')</button>' : '';
+    if (resto > 0) document.getElementById('bMais').onclick = function () { st.limite += 200; atualizarLista(); };
   }
 
   function ligarLinhas(c) {
@@ -1119,6 +1152,10 @@
       '<div class="canais" id="canais" role="group" aria-label="Por onde foi">' + CANAIS.map(function (c) { return '<button type="button" data-c="' + c[0] + '" class="' + (c[0] === canal ? 'on' : '') + '">' + c[1] + '</button>'; }).join('') + '</div>' +
       '<div class="duas"><div><label for="iRes">Como foi</label><select id="iRes">' + opcoes(RESULTADOS, 'nao_atendeu') + '</select></div>' +
       '<div><label for="iStatus">Etapa depois</label><select id="iStatus">' + opcoes(STATUS, '', 'Automática') + '</select></div></div>' +
+      '<div id="iVenda" hidden>' +
+      '<div class="duas"><div><label for="iPlano">Plano</label><select id="iPlano">' + opcoes(FAIXAS.map(function (x) { return [x[0], x[1]]; }), l.faixa, 'Escolha') + '</select></div>' +
+      '<div><label for="iCiclo">Pagamento</label><select id="iCiclo">' + opcoes([['mensal', 'Mensal'], ['anual', 'Anual']], l.ciclo, 'Escolha') + '</select></div></div>' +
+      '<label for="iValor">Valor da venda (R$)</label><input type="number" step="0.01" min="0" id="iValor" value="' + (l.valor != null ? esc(l.valor) : '') + '"></div>' +
       '<label for="iNota">O que aconteceu</label><textarea id="iNota" placeholder="Com quem falou, o que disseram, objeções"></textarea>' +
       '<div class="duas"><div><label for="iPasso">Próximo passo <span class="obrig">*</span></label><input type="text" id="iPasso" placeholder="Ex.: ligar de novo, mandar proposta" value=""></div>' +
       '<div><label for="iData">Quando <span class="obrig">*</span></label><input type="date" id="iData" value=""></div></div>' +
@@ -1131,7 +1168,7 @@
       '<button type="button" class="btn claro" data-painel="pReg">Anotar contato</button></div></div>' +
 
       '<div class="f-dados"><h3>Situação</h3>' +
-      '<label for="eStatus">Etapa</label><select id="eStatus">' + opcoes(STATUS, l.status) + '</select>' +
+      '<div class="f-etapa"><span>Etapa: <b>' + esc(rotulo(STATUS, l.status)) + '</b></span><button type="button" class="btn claro" id="bEtapa">Mudar etapa</button></div>' +
       '<label for="eContato">Falou com</label><input type="text" id="eContato" value="' + esc(l.contato || '') + '" placeholder="Nome e cargo">' +
       '<label for="eTel">Telefone</label><input type="text" id="eTel" value="' + esc(l.telefone || '') + '">' +
       '<label class="chk f-chk"><input type="checkbox" id="eCel"' + (l.celular ? ' checked' : '') + '> É celular (tem WhatsApp)</label>' +
@@ -1140,7 +1177,7 @@
       '<details class="f-mais"' + (l.status === 'fechou' || Number(l.valor) > 0 ? ' open' : '') + '><summary>Plano e valor da venda</summary>' +
       '<div class="duas"><div><label for="eFaixa">Plano</label><select id="eFaixa">' + opcoes(FAIXAS.map(function (x) { return [x[0], x[1]]; }), l.faixa, 'Escolha') + '</select></div>' +
       '<div><label for="eCiclo">Pagamento</label><select id="eCiclo">' + opcoes([['mensal', 'Mensal'], ['anual', 'Anual']], l.ciclo, 'Escolha') + '</select></div></div>' +
-      '<label for="eValor">Valor fechado (R$)</label><input type="number" step="0.01" min="0" id="eValor" value="' + (l.valor != null ? esc(l.valor) : '') + '"></details>' +
+      '<label for="eValor">Valor da venda (R$)</label><input type="number" step="0.01" min="0" id="eValor" value="' + (l.valor != null ? esc(l.valor) : '') + '"></details>' +
       '<button class="btn cheio claro" id="bSalvar">Salvar alterações</button><div class="erro" id="eErro" role="alert"></div>' +
       '<h3 class="f-sobre">Sobre a clínica</h3><dl class="dados">' +
       (l.prioridade ? '<dt>Prioridade</dt><dd>' + esc(l.prioridade) + '</dd>' : '') +
@@ -1288,6 +1325,23 @@
     };
     iRes.addEventListener('change', sugerirPasso);
     sugerirPasso();
+    var virouCliente = function () {
+      var s = document.getElementById('iStatus').value;
+      return l.status !== 'fechou' && (s ? s === 'fechou' : iRes.value === 'fechou');
+    };
+    var mostrarVenda = function () { document.getElementById('iVenda').hidden = !virouCliente(); };
+    iRes.addEventListener('change', mostrarVenda);
+    document.getElementById('iStatus').addEventListener('change', mostrarVenda);
+    var iPlano = document.getElementById('iPlano'), iCiclo = document.getElementById('iCiclo'), iValor = document.getElementById('iValor');
+    iPlano.onchange = iCiclo.onchange = function () { var v = valorFaixa(iPlano.value, iCiclo.value); if (v != null && iCiclo.value) iValor.value = v; };
+
+    // A etapa muda pelo mesmo formulário do quadro, que pede o motivo ou o plano e guarda no histórico.
+    var dadosMexidos = false;
+    camada.querySelector('.f-dados').addEventListener('input', function () { dadosMexidos = true; });
+    document.getElementById('bEtapa').onclick = function () {
+      if (dadosMexidos) { document.getElementById('eErro').textContent = 'Salve as alterações antes de mudar a etapa.'; return; }
+      moverCartao(l.id, '', true);
+    };
     var bTratada = document.getElementById('bTratada');
     if (bTratada) bTratada.onclick = function () {
       marcarTratada(l.id, bTratada).then(function () { l.resposta_pendente_em = null; if (!proximoDaCorrida(l.id)) desenharFicha(l, hist, msgs); });
@@ -1317,7 +1371,7 @@
         if (!confirm('Enviar este e-mail para ' + body.para + '?')) return;
         b.disabled = true; b.textContent = 'Enviando…'; erro.textContent = '';
         api('/crm-zelus/leads/' + l.id + '/email', { method: 'POST', body: body })
-          .then(depoisDeRegistrar)
+          .then(function (r) { contarNaSemana('email', 'enviado'); depoisDeRegistrar(r); })
           .catch(function (err) { b.disabled = false; b.textContent = 'Enviar e-mail'; erro.textContent = err.message; });
       };
     }
@@ -1343,8 +1397,23 @@
         document.getElementById('iErro').textContent = 'Preencha o próximo passo e a data, para o contato não sumir dos Retornos.';
         return;
       }
-      api('/crm-zelus/leads/' + l.id + '/interacoes', { method: 'POST', body: body })
-        .then(depoisDeRegistrar)
+      var naoQuer = s ? s === 'sem_interesse' : body.resultado === 'sem_interesse';
+      if (naoQuer && !body.nota.trim()) {
+        b.disabled = false;
+        document.getElementById('iErro').textContent = 'Escreva o motivo do "não" em "O que aconteceu".';
+        return;
+      }
+      if (virouCliente() && (!iPlano.value || !iCiclo.value || !iValor.value)) {
+        b.disabled = false;
+        document.getElementById('iErro').textContent = 'Preencha o plano, o pagamento e o valor.';
+        return;
+      }
+      // O plano entra antes: se o registro falhar, a pessoa tenta de novo sem perder nada.
+      var venda = virouCliente()
+        ? api('/crm-zelus/leads/' + l.id, { method: 'PATCH', body: { faixa: iPlano.value, ciclo: iCiclo.value, valor: Number(iValor.value) } })
+        : Promise.resolve();
+      venda.then(function () { return api('/crm-zelus/leads/' + l.id + '/interacoes', { method: 'POST', body: body }); })
+        .then(function (r) { contarNaSemana(body.canal, body.resultado); depoisDeRegistrar(r); })
         .catch(function (err) { b.disabled = false; document.getElementById('iErro').textContent = err.message; });
     };
 
@@ -1352,7 +1421,6 @@
       var b = e.target; b.disabled = true;
       var v = valor.value;
       var body = {
-        status: document.getElementById('eStatus').value,
         contato: document.getElementById('eContato').value.trim() || null,
         // faixa antiga (por número de pets) não está mais na lista: mantém a que estava
         faixa: faixa.value || (l.faixa && valorFaixa(l.faixa, 'mensal') == null ? l.faixa : null),
@@ -1367,6 +1435,7 @@
         .then(function (lead) {
           atualizarLocal(lead); refrescarFundo();
           document.getElementById('fChip').innerHTML = chip(lead.status);
+          dadosMexidos = false; document.getElementById('eErro').textContent = '';
           b.disabled = false; b.textContent = 'Salvo ✓';
           setTimeout(function () { b.textContent = 'Salvar alterações'; }, 1800);
         })
@@ -1438,16 +1507,18 @@
       });
       var max = Math.max.apply(null, porDia.map(function (p) { return p[1]; }).concat([1]));
 
-      // por pessoa
+      // por pessoa. Venda só conta para quem é cliente hoje, uma vez por clínica.
+      var cliente = {};
+      fechados.forEach(function (l) { cliente[l.id] = 1; });
       var pessoas = {};
       ints.forEach(function (i) {
         var n = i.usuario ? i.usuario.nome : 'Drigo';
-        var p = pessoas[n] = pessoas[n] || { t: 0, conv: 0, demo: 0, prop: 0, fech: 0, ult: '' };
+        var p = pessoas[n] = pessoas[n] || { t: 0, conv: 0, demo: 0, prop: 0, fech: {}, ult: '' };
         p.t++;
         if (['conversou', 'interessado', 'pediu_retorno'].indexOf(i.resultado) >= 0) p.conv++;
         if (i.resultado === 'demo_marcada') p.demo++;
         if (i.resultado === 'proposta_enviada' || i.status_depois === 'proposta_enviada') p.prop++;
-        if (i.resultado === 'fechou') p.fech++;
+        if (i.resultado === 'fechou' && i.lead && cliente[i.lead.id]) p.fech[i.lead.id] = 1;
         if (!p.ult || i.created_at > p.ult) p.ult = i.created_at;
       });
 
@@ -1468,18 +1539,18 @@
         kpi(conta('demo_marcada'), 'demonstrações marcadas') +
         kpi(conta('proposta_enviada'), 'propostas enviadas') +
         kpi(conta('em_teste'), 'em teste') +
-        kpi(fechados.length, 'fecharam') +
-        kpi(brl(mrr), 'receita mensal fechada') +
+        kpi(fechados.length, 'converteram') +
+        kpi(brl(mrr), 'receita mensal dos clientes') +
         '</div>' +
         '<div class="cards"><div>' +
-        semanasHtml(r.interacoes) +
+        semanasHtml(r.interacoes, cliente) +
         '<div class="card"><h3>Tentativas por dia (14 dias)</h3><div class="barras">' + porDia.map(function (p) {
           return '<div><em>' + (p[1] || '') + '</em><i style="height:' + Math.round(p[1] / max * 100) + '%"></i><small>' + dataBr(p[0]) + '</small></div>';
         }).join('') + '</div></div>' +
-        '<div class="card"><h3>Por pessoa</h3><table class="tab"><thead><tr><th>Quem</th><th>Tentativas</th><th>Conversas</th><th>Demos</th><th>Propostas</th><th>Fechou</th><th>Última</th></tr></thead><tbody>' +
+        '<div class="card"><h3>Por pessoa</h3><table class="tab"><thead><tr><th>Quem</th><th>Tentativas</th><th>Conversas</th><th>Demos</th><th>Propostas</th><th>Converteu</th><th>Última</th></tr></thead><tbody>' +
         (Object.keys(pessoas).length ? Object.keys(pessoas).map(function (n) {
           var p = pessoas[n];
-          return '<tr><td>' + esc(n) + '</td><td>' + p.t + '</td><td>' + p.conv + '</td><td>' + p.demo + '</td><td>' + p.prop + '</td><td>' + p.fech + '</td><td>' + quando(p.ult) + '</td></tr>';
+          return '<tr><td>' + esc(n) + '</td><td>' + p.t + '</td><td>' + p.conv + '</td><td>' + p.demo + '</td><td>' + p.prop + '</td><td>' + Object.keys(p.fech).length + '</td><td>' + quando(p.ult) + '</td></tr>';
         }).join('') : '<tr><td colspan="7" class="sub">Nenhuma tentativa no período.</td></tr>') + '</tbody></table></div>' +
         '<div class="card"><h3>Como foram as tentativas</h3><table class="tab"><tbody>' +
         (Object.keys(res).length ? Object.keys(res).sort(function (a, b) { return res[b] - res[a]; }).map(function (k) { return '<tr><td>' + esc(rotulo(RESULTADOS, k)) + '</td><td>' + res[k] + '</td></tr>'; }).join('') : '<tr><td class="sub">Nada ainda.</td></tr>') +
@@ -1493,7 +1564,7 @@
             (i.lead ? '<a data-id="' + esc(i.lead.id) + '">' + esc(i.lead.nome) + '</a> ' : '') + '<span>' + esc(rotulo(RESULTADOS, i.resultado)) + '</span>' +
             (i.email_assunto ? '<div>E-mail: ' + esc(i.email_assunto) + '</div>' : (i.nota ? '<div>' + esc(i.nota) + '</div>' : '')) + '</li>';
         }).join('') : '<li class="sub">Nenhuma atividade no período.</li>') + '</ul></div>' +
-        (fechados.length ? '<div class="card"><h3>Fechamentos</h3><table class="tab"><tbody>' + fechados.map(function (l) {
+        (fechados.length ? '<div class="card"><h3>Clientes convertidos</h3><table class="tab"><tbody>' + fechados.map(function (l) {
           return '<tr><td><a data-id="' + esc(l.id) + '" style="cursor:pointer;font-weight:700">' + esc(l.nome) + '</a></td><td>' + esc(rotulo(FAIXAS.map(function (x) { return [x[0], x[1]]; }), l.faixa)) + ' · ' + esc(l.ciclo || '') + '</td><td>' + (l.valor != null ? brl(l.valor) : '') + '</td></tr>';
         }).join('') + '</tbody></table></div>' : '') +
         '</div></div>';
@@ -1503,7 +1574,7 @@
   }
   // Painel semanal: cada semana (segunda a domingo) com o que a equipe fez e o que andou no funil.
   // Demonstração, proposta, teste e fechamento contam clínicas diferentes que chegaram à etapa na semana.
-  function semanasHtml(interacoes) {
+  function semanasHtml(interacoes, cliente) {
     var seg = function (iso) {
       var d = new Date(new Date(iso).getTime() - 3 * 3600000); d.setUTCHours(12, 0, 0, 0);
       d.setUTCDate(d.getUTCDate() - (d.getUTCDay() + 6) % 7); return d.toISOString().slice(0, 10);
@@ -1522,11 +1593,11 @@
       if (lead && i.status_depois === 'demo_marcada') s.demo[lead] = 1;
       if (lead && i.status_depois === 'proposta_enviada') s.prop[lead] = 1;
       if (lead && i.status_depois === 'em_teste') s.teste[lead] = 1;
-      if (lead && i.status_depois === 'fechou') s.fech[lead] = 1;
+      if (lead && cliente[lead] && i.status_depois === 'fechou') s.fech[lead] = 1;
     });
     var ks = Object.keys(sem).sort().reverse().slice(0, 5);
     var n = function (o) { return Object.keys(o).length; };
-    return '<div class="card"><h3>Semana a semana</h3><table class="tab"><thead><tr><th>Semana</th><th>Tentativas</th><th>Conversas</th><th>Respostas reais</th><th>Automáticas</th><th>Demos</th><th>Propostas</th><th>Testes</th><th>Fechou</th></tr></thead><tbody>' +
+    return '<div class="card"><h3>Semana a semana</h3><table class="tab"><thead><tr><th>Semana</th><th>Tentativas</th><th>Conversas</th><th>Respostas reais</th><th>Automáticas</th><th>Demos</th><th>Propostas</th><th>Testes</th><th>Converteu</th></tr></thead><tbody>' +
       (ks.length ? ks.map(function (k) {
         var s = sem[k];
         return '<tr><td>' + dataBr(k) + '</td><td>' + s.t + '</td><td>' + s.conv + '</td><td>' + s.real + '</td><td>' + s.auto + '</td><td>' + n(s.demo) + '</td><td>' + n(s.prop) + '</td><td>' + n(s.teste) + '</td><td>' + n(s.fech) + '</td></tr>';
