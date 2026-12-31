@@ -3,7 +3,7 @@
 //
 // O número (11) 5039-9353 deixou de atender a Máquina de Decisões e passou a ser o WhatsApp comercial do
 // Zelus Vet: o Drigo apresenta o sistema às clínicas veterinárias da prospecção e leva quem tem interesse ao
-// teste grátis, à demonstração ou ao anual do Vet Friday. O chat do site (maquina.finderlab.com.br e a Home
+// teste grátis, à demonstração ou ao plano anual. O chat do site (maquina.finderlab.com.br e a Home
 // da Finder Lab) segue com o prompt da Máquina; só o WhatsApp usa este perfil.
 //
 // Tudo o que o modelo lê neste perfil sai daqui e de knowledge/zelus-vet.md: nada do prompt da Máquina
@@ -14,10 +14,22 @@ const path = require('path');
 
 const PERFIL = 'zelus-vet';
 const ORIGEM_CLINICAS = 'Clínicas Vet SP';
-// O Vet Friday acaba em 31/12/2026; o lembrete de quem parou de responder vale até lá.
+// O Vet Friday acaba em 31/12/2026 (dia inteiro, horário de Brasília). Depois disso o Drigo para de oferecer
+// sozinho: some da base, das instruções, e os textos de abertura e follow-up que citam a oferta não saem mais.
+const VET_FRIDAY_ATE = '2026-12-31';
+const hojeBrasilia = () => new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
+const vetFridayAtivo = (dia = hojeBrasilia()) => dia <= VET_FRIDAY_ATE;
+// O lembrete de quem parou de responder vale até lá.
 const ULTIMO_DIA_FOLLOWUP = '2026-12-31';
 
-const PROMPT = fs.readFileSync(path.join(__dirname, '..', 'knowledge', 'zelus-vet.md'), 'utf8');
+// Na base, {{ate31}}...{{/ate31}} vale durante o Vet Friday e {{depois31}}...{{/depois31}} depois dele.
+const BASE = fs.readFileSync(path.join(__dirname, '..', 'knowledge', 'zelus-vet.md'), 'utf8');
+function montarPrompt(dia) {
+  const [fica, sai] = vetFridayAtivo(dia) ? ['ate31', 'depois31'] : ['depois31', 'ate31'];
+  return BASE
+    .replace(new RegExp(`\\{\\{${sai}\\}\\}[\\s\\S]*?\\{\\{/${sai}\\}\\}`, 'g'), '')
+    .replace(new RegExp(`\\{\\{/?${fica}\\}\\}`, 'g'), '');
+}
 
 // Texto igual ao do template aprovado pela Meta (NOME_MODELO). É o que fica gravado na
 // conversa para o Drigo saber o que a clínica recebeu. {{1}} = nome da clínica.
@@ -101,12 +113,14 @@ function nomeClinica(nome) {
 
 // Bloco extra de sistema para a conversa que o Drigo puxou pelo convite: quem é a clínica (dados do Google
 // que vieram com a lista) e como a conversa começou.
-function contextoConvite({ nome, empresa, observacoes } = {}) {
+function contextoConvite({ nome, empresa, observacoes } = {}, dia) {
   const clinica = nomeClinica(empresa || nome);
   const linhas = [
     '# CONTEXTO DESTA CONVERSA',
     '',
-    '- O Zelus Vet mandou a mensagem de apresentação com o Vet Friday para esta clínica, e ela está respondendo. A mensagem está no histórico.',
+    vetFridayAtivo(dia)
+      ? '- O Zelus Vet mandou a mensagem de apresentação com o Vet Friday para esta clínica, e ela está respondendo. A mensagem está no histórico.'
+      : '- O Zelus Vet mandou uma mensagem de apresentação para esta clínica, e ela está respondendo. A mensagem está no histórico. O Vet Friday que aparece nela acabou em 31/12/2026: não ofereça.',
     '- O número é o telefone comercial da clínica, público no perfil dela no Google Maps. Ela não se cadastrou nem pediu contato.',
     clinica ? '- Clínica: ' + clinica + '.' : '- Você não sabe o nome da clínica.',
   ];
@@ -139,7 +153,7 @@ function contextoWhatsApp() {
 // Cumprimento do lembrete. O nome do perfil do WhatsApp de uma clínica quase sempre é o nome da clínica
 // ("GA Medicina Veterinária", "Clio Pet Guarulhos"), não o de quem conversa: o primeiro nome dele virava
 // "Oi, Ga" ou "Oi, Vet". O modelo usa o nome de quem conversa só quando a própria pessoa disse ou assinou.
-function pedidoFollowup({ perfil = '', empresa = '' } = {}) {
+function pedidoFollowup({ perfil = '', empresa = '' } = {}, dia) {
   const clinica = nomeClinica(String(empresa || '').replace(/\s*\(.*$/, '').replace(/\s+(ltda|me|eireli|s\/?a)\.?(?=\s|$|\s*-)/gi, ''));
   const p = String(perfil || '').replace(/\s+/g, ' ').trim().slice(0, 80);
   return [
@@ -148,7 +162,9 @@ function pedidoFollowup({ perfil = '', empresa = '' } = {}) {
     p ? `O nome do perfil do WhatsApp é "${p}": use só se for claramente o nome de uma pessoa (nome e sobrenome de gente); nome de clínica, de empresa ou com palavras como vet, pet, clínica, hospital, centro, medicina, patas nunca é nome de pessoa.` : '',
     clinica ? `Sem nome de pessoa, comece com "Oi, pessoal da ${clinica},". Nunca use só uma parte do nome da clínica como se fosse o nome de alguém.` : 'Sem nome de pessoa, comece com "Oi,".',
     'Retome o ponto exato em que a conversa parou (a dúvida, o horário da demonstração, o teste grátis) e ofereça um próximo passo simples. Não repita o que já foi dito.',
-    'Se ela ainda não recebeu o link do teste grátis e mostrou interesse, pode mandar https://app.zelusvet.com.br/assinar. Pode lembrar que o Vet Friday vale até 31/12 só se o preço já apareceu na conversa.',
+    'Se ela ainda não recebeu o link do teste grátis e mostrou interesse, pode mandar https://app.zelusvet.com.br/assinar. ' + (vetFridayAtivo(dia)
+      ? 'Pode lembrar que o Vet Friday vale até 31/12 só se o preço já apareceu na conversa.'
+      : 'O Vet Friday acabou em 31/12/2026: não cite nem ofereça.'),
     'Nada de "passando só para lembrar" nem cobrança. No máximo 3 linhas, no máximo uma pergunta, sem emoji, sem travessão, sem lista, sem markdown. Responda só com o texto da mensagem.',
     'Se no histórico a clínica nunca escreveu de verdade (só atendimento automático), responda exatamente SEM_RESPOSTA.',
     'Se em algum momento a clínica recusou ("não temos interesse", "agora não", "por enquanto não", "não estamos buscando", "retornamos o contato") ou pediu para parar, responda exatamente SEM_RESPOSTA: depois de um não, não se retoma.',
@@ -186,7 +202,7 @@ const TOOLS = [
   {
     name: 'avisar_rodrigo',
     description:
-      'Avisa a equipe do Zelus Vet na hora, por e-mail, que esta clínica precisa de uma pessoa. Use quando a clínica: quiser uma demonstração (quer_demonstracao, com o dia e horário pedidos no resumo); disser que vai testar ou pedir o link do teste (quer_testar); quiser contratar o anual do Vet Friday (quer_contratar); pedir para falar ou ligar com alguém da equipe (falar_com_rodrigo); disser que vai levar ao sócio ou ao dono (decisor); ou trouxer dúvida ou pedido que você não resolve com a base, como condição especial (outro). Não use para curiosidade solta, recusa ou resposta automática. O número da clínica o sistema já tem. Não mencione e-mail nem detalhes do aviso: diga que a equipe vai chamar, sem prometer prazo.',
+      'Avisa a equipe do Zelus Vet na hora, por e-mail, que esta clínica precisa de uma pessoa. Use quando a clínica: quiser uma demonstração (quer_demonstracao, com o dia e horário pedidos no resumo); disser que vai testar ou pedir o link do teste (quer_testar); quiser contratar um plano (quer_contratar); pedir para falar ou ligar com alguém da equipe (falar_com_rodrigo); disser que vai levar ao sócio ou ao dono (decisor); ou trouxer dúvida ou pedido que você não resolve com a base, como condição especial (outro). Não use para curiosidade solta, recusa ou resposta automática. O número da clínica o sistema já tem. Não mencione e-mail nem detalhes do aviso: diga que a equipe vai chamar, sem prometer prazo.',
     input_schema: {
       type: 'object',
       properties: {
@@ -204,6 +220,9 @@ const TOOLS = [
 const INSTRUCAO_AVISO_OK = 'Equipe avisada. Agora escreva a resposta completa para a pessoa (o texto que você escreveu antes de chamar a ferramenta não chega a ela). Se for pedido de demonstração e ela ainda não disse um horário: só a frase curta com o link https://cal.com/rodrigomoraes/zelus-vet-apresentacao para ela escolher o horário, e nada depois do link (sem "a equipe vai chamar" e sem pergunta). Se ela já disse o horário: confirme que anotou e que a equipe confirma por aqui; não diga que está marcada. Nos outros casos: responda ao que ela perguntou com o que você sabe da base e termine com uma frase dizendo que a equipe do Zelus Vet vai chamar por aqui, sem prometer prazo e sem citar e-mail.';
 
 module.exports = {
-  PERFIL, ORIGEM_CLINICAS, ULTIMO_DIA_FOLLOWUP, PROMPT, TEXTO_CONVITE, TEXTO_FOLLOWUP, BOTOES_CONVITE, NOME_MODELO, TOOLS, MOTIVOS_VET, INSTRUCAO_AVISO_OK,
+  PERFIL, ORIGEM_CLINICAS, ULTIMO_DIA_FOLLOWUP, vetFridayAtivo, montarPrompt,
+  // Lido a cada conversa: vira sozinho na passagem do ano, sem reiniciar o servidor.
+  get PROMPT() { return montarPrompt(); },
+  TEXTO_CONVITE, TEXTO_FOLLOWUP, BOTOES_CONVITE, NOME_MODELO, TOOLS, MOTIVOS_VET, INSTRUCAO_AVISO_OK,
   nomeClinica, contextoConvite, contextoWhatsApp, pedidoFollowup, inicioDaConversaVet,
 };

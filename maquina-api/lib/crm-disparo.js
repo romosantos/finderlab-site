@@ -205,6 +205,7 @@ function init(app, deps) {
     const cfg = (await pool.query('SELECT * FROM crm_disparo_config WHERE id=1')).rows[0];
     if (!cfg || !cfg.ativo) return;
     const { dia, hora } = relogio();
+    if (vet && !vet.vetFridayAtivo(dia)) return; // o template cita o Vet Friday: não sai depois de 31/12
     if (hora < cfg.hora_ini || hora >= cfg.hora_fim) return;
     const plano = (await pool.query('SELECT limite, origens FROM crm_disparo_dias WHERE dia = $1', [dia])).rows[0];
     if (!plano) return;

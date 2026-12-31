@@ -170,6 +170,7 @@ function init(app, deps) {
     // Horário e ritmo do próprio follow-up (crm_followup_config), em minutos desde a meia-noite.
     const ritmo = cfg;
     const { dia, hora, minutos } = relogio();
+    if (!vet.vetFridayAtivo(dia)) return; // o template cita o Vet Friday: não sai depois de 31/12
     const agoraMin = minutos == null ? hora * 60 : minutos;
     if (agoraMin < cfg.inicio_min || agoraMin >= cfg.fim_min) return;
     const hoje = (await pool.query(
