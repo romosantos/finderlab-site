@@ -150,11 +150,55 @@
   }
   // Quando o próximo passo traz um número ("Mandar WhatsApp para a Dra. Ana: 11999998888"), é para ele que a mensagem vai.
   function numeroDoPasso(l) { var m = String(l.proximo_passo || '').match(/(?:^|\D)(\d{10,11})(?!\d)/); return m ? m[1] : ''; }
-  function zapNumero(l) { return numeroDoPasso(l) || (l.celular ? l.telefone : ''); }
+  /** Para onde o WhatsApp pode ir: quem decide, o número que passaram e a clínica (o fixo só quando a equipe pediu para mandar). */
+  function destinosZap(l) {
+    var d = [], add = function (tel, quem) {
+      var n = digitos(tel).replace(/^55(?=\d{10,11}$)/, '');
+      if (n.length >= 10 && !d.some(function (x) { return x.n === n; })) d.push({ n: n, tel: tel, quem: quem });
+    };
+    add(l.quem_decide_telefone, l.quem_decide || 'Quem decide');
+    add(numeroDoPasso(l), 'Número que passaram');
+    if (l.celular || l.prometido_canal === 'whatsapp') add(l.telefone, 'Clínica');
+    return d;
+  }
+  function zapNumero(l) { var d = destinosZap(l)[0]; return d ? d.tel : ''; }
+
+  // ── quem decide e o que foi prometido ──────────────────────────────────
+  /** "a Dra. Renata", "o Dr. Paulo"; sem título, só o nome (não dá para saber o artigo). */
+  function comArtigo(nome) { nome = String(nome || '').trim(); return (/^(dra|sra|srta|profa)\b/i.test(nome) ? 'a ' : /^(dr|sr|prof)\b/i.test(nome) ? 'o ' : '') + nome; }
+  function passoFalarDecisor(nome, horario) {
+    horario = String(horario || '').trim();
+    return 'Falar com ' + (String(nome || '').trim() ? comArtigo(nome) : 'quem decide') + (horario ? ', ' + horario.charAt(0).toLowerCase() + horario.slice(1) : '');
+  }
+  function nomeCanal(c) { return c === 'email' ? 'e-mail' : 'WhatsApp'; }
+  /** "hoje", "ontem" ou "em 11/12". */
+  function diaPrometido(l) { var n = diasEntre(l.prometido_em, hoje()); return n <= 0 ? 'hoje' : n === 1 ? 'ontem' : 'em ' + dataBr(l.prometido_em); }
+  /** Próximo passo depois de mandar (ou desistir de mandar) o prometido. Data combinada com a clínica não muda. */
+  function depoisDoPrometido(l) {
+    if (l.proximo_em && l.proximo_em > hoje() && !passoEhMandar(l)) return { passo: l.proximo_passo, em: l.proximo_em };
+    var num = l.quem_decide_telefone ? '' : numeroDoPasso(l);
+    return { passo: (l.falou_decisor ? 'Marcar a demonstração' : passoFalarDecisor(l.quem_decide, l.quem_decide_horario)) + (num ? ': ' + num : ''), em: maisDiasUteis(hoje(), 1) };
+  }
+  function passoEhMandar(l) { return /^mandar\b/i.test(l.proximo_passo || ''); }
+  /** Como a mensagem prometida começa: conta de onde veio o pedido. */
+  function origemPrometido(l) {
+    var hj = l.prometido_em === hoje(), dia = hj ? 'hoje' : 'em ' + dataBr(l.prometido_em);
+    if (l.falou_decisor && (!l.prometido_com || l.prometido_com === l.quem_decide)) return 'Como combinamos ' + dia + ', mando por aqui.';
+    return (hj ? 'Falei' : 'Falamos') + ' ' + dia + ' com ' + (l.prometido_com && l.prometido_com !== 'a equipe' ? comArtigo(l.prometido_com) + ', da equipe,' : 'a equipe,') + ' que pediu para ' + (hj ? 'eu ' : '') + 'mandar por aqui.';
+  }
+  /** "Dra. Renata" para quem decide (mantém o título); senão, o primeiro nome de quem atende. */
+  function tratamento(l) {
+    var m = String(l.quem_decide || '').trim().match(/^((?:dra?|sra?|srta|profa?)\.?\s+)?([^\s,(·-]+)/i);
+    return m ? (m[1] || '') + m[2] : primeiroNome(l);
+  }
+  function selo(l) {
+    return ['conversou', 'interessado', 'demo_marcada', 'proposta_enviada'].indexOf(l.status) < 0 ? '' :
+      l.falou_decisor ? '<span class="selo ja">Já falou com quem decide</span>' : '<span class="selo">Falta falar com quem decide</span>';
+  }
   function eu() { var u = st.usuario || {}; return String(u.email_nome || u.nome || '').split(/ [/-] /)[0].trim(); }
   function preencherModelo(chave, l) {
     var m = MODELOS.filter(function (x) { return x[0] === chave; })[0] || MODELOS[0];
-    var primeiro = String(l.contato || '').trim().replace(/^((dra?|sra?|srta|prof|profa)\.?\s+)+/i, '').split(/[\s,(·-]+/)[0];
+    var primeiro = tratamento(l);
     var vars = {
       saudacao: primeiro ? 'Olá, ' + primeiro + ',' : 'Olá, pessoal da ' + l.nome + ',',
       clinica: l.nome,
@@ -162,7 +206,9 @@
       assinatura: 'Abraço,\n' + eu() + '\nZelus Vet · Finder Lab\nzelusvet.com.br',
     };
     var troca = function (t) { return t.replace(/\{(\w+)\}/g, function (a, k) { return vars[k] != null ? vars[k] : a; }); };
-    return { assunto: troca(m[2]), texto: troca(m[3]) };
+    var corpo = m[3];
+    if (chave === 'ligacao' && l.prometido_canal === 'email') corpo = corpo.replace('Agradeço a conversa de hoje. Como combinamos, mando um resumo do Zelus Vet.', origemPrometido(l) + ' Este é um resumo do Zelus Vet.');
+    return { assunto: troca(m[2]), texto: troca(corpo) };
   }
   // Mensagens prontas de WhatsApp (curtas). {ola} já traz o nome de quem atendeu, se soubermos.
   // A pessoa pode editar antes de mandar; o envio é sempre dela, pelo próprio WhatsApp.
@@ -187,7 +233,7 @@
   function primeiroNome(l) { return String(l.contato || '').trim().replace(/^((dra?|sra?|srta|prof|profa)\.?\s+)+/i, '').split(/[\s,(·-]+/)[0]; }
   function zapChave(l) {
     var vf = hoje() <= VET_FRIDAY_ATE;
-    if (numeroDoPasso(l)) return 'pedido';
+    if (l.prometido_canal === 'whatsapp' || numeroDoPasso(l)) return 'pedido';
     if (l.status === 'em_teste') return 'teste';
     if (l.status === 'demo_marcada') return 'demo';
     if (l.status === 'proposta_enviada') return 'proposta';
@@ -198,19 +244,24 @@
   function zapModelosVisiveis() { return ZAP_MODELOS.filter(function (m) { return m[0] !== 'vetfriday' || hoje() <= VET_FRIDAY_ATE; }); }
   function zapModelo(chave, l) {
     var m = ZAP_MODELOS.filter(function (x) { return x[0] === chave; })[0] || ZAP_MODELOS[0];
-    var nome = primeiroNome(l);
+    var nome = tratamento(l), txt = m[3];
+    if (chave === 'pedido' && l.prometido_canal === 'whatsapp') {
+      txt = '{ola} Aqui é {eu}, do Zelus Vet. ' + origemPrometido(l) + ' O Zelus Vet ouve a consulta e entrega o prontuário pronto para ' + (l.quem_decide ? 'você' : 'o vet') +
+        ' revisar. Posso te mostrar em 30 minutos? Também dá para testar 14 dias grátis em zelusvet.com.br.';
+    }
     var vars = {
       ola: nome ? 'Olá, ' + nome + '!' : 'Olá!',
       eu: String((st.usuario || {}).nome || '').split(/[ \/-]/)[0] || 'equipe', // no WhatsApp quem fala é quem está logado
       clinica: l.nome,
       vf: hoje() <= VET_FRIDAY_ATE ? ' Lembrando que até 31/12 o anual sai 12 meses pagando 8.' : '',
     };
-    return { texto: m[3].replace(/\{(\w+)\}/g, function (a, k) { return vars[k] != null ? vars[k] : a; }), passo: m[2] };
+    return { texto: txt.replace(/\{(\w+)\}/g, function (a, k) { return vars[k] != null ? vars[k] : a; }), passo: m[2] };
   }
   function zapComTexto(tel, texto) { var z = zapLink(tel); return z ? z + '?text=' + encodeURIComponent(texto) : ''; }
   /** Registra o envio de WhatsApp (canal whatsapp, resultado enviado) com o próximo passo do modelo. */
   function registrarEnvioZap(l, texto, passo) {
     var em = maisDiasUteis(hoje(), passo === 'Fazer a demonstração' ? 1 : 2);
+    if (l.prometido_canal === 'whatsapp') { var dp = depoisDoPrometido(l); passo = dp.passo; em = dp.em; }
     return api('/crm-zelus/leads/' + l.id + '/interacoes', { method: 'POST', body: { canal: 'whatsapp', resultado: 'enviado', nota: texto, proximo_passo: passo, proximo_em: em } })
       .then(function (r) { contarNaSemana('whatsapp', 'enviado'); return r; });
   }
@@ -327,6 +378,7 @@
   }
   // Fila do dia: mesma regra da API (crm-zelus-fila.ts, que também monta o e-mail das 9h).
   var GRUPOS_FILA = [
+    ['prometido', 'Você prometeu e ainda não mandou', 'Mandar o que prometeu'],
     ['retorno', 'Pediu retorno hoje', 'Retornar como a clínica pediu'],
     ['resposta', 'Responderam e esperam retorno', 'Responder a clínica'],
     ['teste', 'Em teste', 'Acompanhar o teste'],
@@ -339,6 +391,7 @@
   ];
   var GRUPO_POR_STATUS = { em_teste: 'teste', demo_marcada: 'demo', proposta_enviada: 'proposta', interessado: 'interesse', conversou: 'conversa', tentando: 'tentativa', nao_contatado: 'tentativa' };
   var EM_CONVERSA = { conversou: 1, interessado: 1, demo_marcada: 1, proposta_enviada: 1, em_teste: 1 };
+  var ENCERRADO = { fechou: 1, sem_interesse: 1, descartado: 1 };
   function diasEntre(de, ate) { return Math.round((Date.parse(ate + 'T12:00:00Z') - Date.parse(de + 'T12:00:00Z')) / 86400000); }
   function montarFila() {
     var h = hoje(), ordem = {};
@@ -348,12 +401,14 @@
       // Quem já disse não ou já é cliente só entra se escreveu de novo.
       if ((l.status === 'fechou' || l.status === 'sem_interesse' || l.status === 'descartado') && !l.resposta_pendente_em) return;
       var g = null;
-      if (l.resposta_pendente_em) g = 'resposta';
+      if (l.prometido_canal && l.prometido_em && !ENCERRADO[l.status]) g = 'prometido';
+      else if (l.resposta_pendente_em) g = 'resposta';
       else if (l.pediu_retorno && l.proximo_em && l.proximo_em <= h) g = 'retorno';
       else if (l.proximo_em && l.proximo_em <= h) g = GRUPO_POR_STATUS[l.status] || 'tentativa';
       else if (!l.proximo_em && EM_CONVERSA[l.status]) g = 'sem_passo';
       if (!g) return;
-      itens.push({ l: l, grupo: g, ord: g === 'resposta' ? l.resposta_pendente_em : (l.proximo_em || '9999'), atraso: l.proximo_em && l.proximo_em < h ? diasEntre(l.proximo_em, h) : 0 });
+      var vence = g === 'prometido' ? l.prometido_em : l.proximo_em;
+      itens.push({ l: l, grupo: g, ord: g === 'resposta' ? l.resposta_pendente_em : (vence || '9999'), atraso: vence && vence < h ? diasEntre(vence, h) : 0 });
     });
     return itens.sort(function (a, b) {
       return ordem[a.grupo] - ordem[b.grupo] || (a.ord < b.ord ? -1 : a.ord > b.ord ? 1 : 0) || ordemPrio(a.l) - ordemPrio(b.l) || (b.l.avaliacoes || 0) - (a.l.avaliacoes || 0);
@@ -454,9 +509,10 @@
     return '<article class="cartao" draggable="true" tabindex="0" data-id="' + esc(l.id) + '">' +
       '<div class="ct-topo">' + (l.prioridade ? '<span class="prio ' + esc(l.prioridade) + '" title="Prioridade ' + esc(l.prioridade) + '">' + esc(l.prioridade) + '</span>' : '') +
       '<div class="nome">' + esc(l.nome) + '</div></div>' +
-      '<div class="sub">' + esc([l.contato, l.bairro || l.cidade].filter(Boolean).join(' · ')) + '</div>' +
+      '<div class="sub">' + esc([l.quem_decide || l.contato, l.bairro || l.cidade].filter(Boolean).join(' · ')) + '</div>' +
       (varios ? '<div class="ct-chip">' + chip(l.status) + '</div>' : '') +
       (l.resposta_pendente_em ? '<div class="ct-resp">Respondeu ' + dataBr(l.resposta_pendente_em) + (l.resposta_trecho ? ': “' + esc(l.resposta_trecho.slice(0, 70)) + '”' : '') + '</div>' : '') +
+      (aberta && l.prometido_canal ? '<div class="ct-prom">Falta mandar o ' + nomeCanal(l.prometido_canal) + ' prometido</div>' : '') +
       (aberta && l.pediu_retorno && l.proximo_em ? '<div class="ct-ret">Pediu retorno ' + (l.proximo_em === h ? 'hoje' : 'para ' + dataBr(l.proximo_em)) + '</div>' : '') +
       (aberta && l.proximo_passo ? '<div class="ct-passo">' + esc(l.proximo_passo) + '</div>' : '') +
       '<div class="ct-pe">' + data + (d != null ? '<span class="sub">' + (d === 0 ? 'contato hoje' : 'há ' + d + (d > 1 ? ' dias' : ' dia')) + '</span>' : '') +
@@ -472,7 +528,7 @@
     var base = st.leads.filter(function (l) {
       if (f.prio && l.prioridade !== f.prio) return false;
       if (f.regiao && l.regiao !== f.regiao) return false;
-      if (q && (l.nome + ' ' + (l.bairro || '') + ' ' + (l.cidade || '') + ' ' + (l.contato || '')).toLowerCase().indexOf(q) < 0 && !(qd.length >= 4 && digitos(l.telefone).indexOf(qd) >= 0)) return false;
+      if (q && (l.nome + ' ' + (l.bairro || '') + ' ' + (l.cidade || '') + ' ' + (l.contato || '') + ' ' + (l.quem_decide || '')).toLowerCase().indexOf(q) < 0 && !(qd.length >= 4 && digitos(l.telefone).indexOf(qd) >= 0)) return false;
       return true;
     });
     var regra = ALERTAS.filter(function (a) { return a[0] === f.alerta; })[0];
@@ -614,7 +670,7 @@
       if (f.res && f.res.indexOf('c:') === 0 && l.ult_canal !== f.res.slice(2)) return false;
       if (f.res && f.res.indexOf('r:') === 0 && l.ult_resultado !== f.res.slice(2)) return false;
       if (q) {
-        var alvo = (l.nome + ' ' + (l.bairro || '') + ' ' + (l.cidade || '') + ' ' + (l.contato || '')).toLowerCase();
+        var alvo = (l.nome + ' ' + (l.bairro || '') + ' ' + (l.cidade || '') + ' ' + (l.contato || '') + ' ' + (l.quem_decide || '')).toLowerCase();
         if (alvo.indexOf(q) < 0 && !(qd.length >= 4 && digitos(l.telefone).indexOf(qd) >= 0)) return false;
       }
       return true;
@@ -826,14 +882,17 @@
     var canais = sm && sm.por_canal ? Object.keys(sm.por_canal).map(function (k) { return rotulo(CANAIS, k).toLowerCase().replace('whatsapp', 'WhatsApp') + ' ' + sm.por_canal[k]; }).join(', ') : '';
     var item = function (i) {
       var l = i.l, zap = zapLink(zapNumero(l));
-      var motivo = i.grupo === 'resposta' ? 'Respondeu por ' + (l.resposta_canal === 'email' ? 'e-mail' : 'WhatsApp') + ' · ' + quando(l.resposta_pendente_em)
+      var prom = i.grupo === 'prometido';
+      var motivo = prom ? (l.prometido_canal === 'email' ? 'E-mail' : 'WhatsApp') + (l.quem_decide ? ' para ' + comArtigo(l.quem_decide) : '') + ' · prometido ' + diaPrometido(l) + (l.prometido_com ? ', na conversa com ' + comArtigo(l.prometido_com) : '')
+        : i.grupo === 'resposta' ? 'Respondeu por ' + (l.resposta_canal === 'email' ? 'e-mail' : 'WhatsApp') + ' · ' + quando(l.resposta_pendente_em)
         : (l.proximo_passo || GRUPOS_FILA.filter(function (g) { return g[0] === i.grupo; })[0][2]);
       return '<div class="fila-item g-' + i.grupo + '" data-id="' + esc(l.id) + '">' +
-        '<div class="fi-txt"><div class="nome">' + esc(l.nome) + ' ' + chip(l.status) + '</div>' +
-        '<div class="fi-motivo">' + esc(motivo) + (i.atraso ? ' <span class="atrasado">· atrasado ' + i.atraso + (i.atraso > 1 ? ' dias' : ' dia') + '</span>' : '') + '</div>' +
-        (i.grupo === 'resposta' && l.resposta_trecho ? '<div class="resp-trecho">“' + esc(l.resposta_trecho) + '”</div>' : '') +
+        '<div class="fi-txt"><div class="nome">' + esc(l.nome) + ' ' + chip(l.status) + (i.grupo === 'tentativa' ? '' : selo(l)) + '</div>' +
+        '<div class="fi-motivo">' + (l.quem_decide ? esc(motivo).replace(esc(l.quem_decide), function (n) { return '<b>' + n + '</b>'; }) : esc(motivo)) + (i.atraso ? ' <span class="atrasado">· atrasado ' + i.atraso + (i.atraso > 1 ? ' dias' : ' dia') + '</span>' : '') + '</div>' +
+        (l.resposta_pendente_em && l.resposta_trecho ? '<div class="resp-trecho">“' + esc(l.resposta_trecho) + '”</div>' : '') +
         '<div class="sub">' + esc([l.bairro, l.regiao === 'capital' ? l.zona : l.cidade].concat(l.contato_por ? ['último contato: ' + l.contato_por] : []).filter(Boolean).join(' · ')) + '</div></div>' +
         '<div class="fi-acoes">' +
+        (prom ? '<button type="button" class="btn cyan" data-mandar="' + esc(l.id) + '">Mandar agora</button><button type="button" class="btn claro">Abrir</button></div></div>' :
         (l.telefone ? '<a class="btn claro" href="tel:' + esc(digitos(l.telefone)) + '" onclick="event.stopPropagation()">Ligar</a>' : '') +
         (zap ? (i.grupo === 'resposta'
           ? '<a class="btn cyan" target="_blank" rel="noopener" href="' + zap + '" onclick="event.stopPropagation()">WhatsApp</a>'
@@ -841,7 +900,7 @@
         '<button type="button" class="btn cheio">Abrir</button></div>' +
         '<div class="fi-confirma" hidden data-conf="' + esc(l.id) + '">Mandou a mensagem? ' +
         '<button type="button" class="btn cheio" data-regzap="' + esc(l.id) + '">Sim, registrar</button>' +
-        '<button type="button" class="btn claro" data-naozap="' + esc(l.id) + '">Não mandei</button><span class="erro"></span></div></div>';
+        '<button type="button" class="btn claro" data-naozap="' + esc(l.id) + '">Não mandei</button><span class="erro"></span></div></div>');
     };
     c.innerHTML = '<div class="hoje-topo"><h2 class="titulo-aba">Hoje</h2>' +
       (itens.length ? '<button type="button" class="btn" id="bCorrida">Começar a fila (' + itens.length + ')</button>' : '') + '</div>' +
@@ -853,7 +912,8 @@
       (itens.length ? GRUPOS_FILA.map(function (g) {
         var lista = itens.filter(function (i) { return i.grupo === g[0]; });
         if (!lista.length) return '';
-        return '<h3 class="fila-grupo fg-' + g[0] + '">' + esc(g[1]) + ' <span class="sub">(' + lista.length + ')</span></h3><div class="fila">' + lista.map(item).join('') + '</div>';
+        return '<h3 class="fila-grupo fg-' + g[0] + '">' + esc(g[1]) + ' <span class="sub">(' + lista.length + ')</span></h3>' +
+          (g[0] === 'prometido' ? '<p class="sub fila-exp">Só sai daqui quando você mandar e registrar, ou marcar que não vai mandar.</p>' : '') + '<div class="fila">' + lista.map(item).join('') + '</div>';
       }).join('') : '<div class="vazio">Nada pendente para hoje. Bom trabalho!</div>') +
       (dia.sobra ? '<button type="button" class="btn claro mais" id="bSobra">Mostrar mais ' + dia.sobra + ' que passam da meta de hoje</button>' : '');
     ligarFiltroPessoas(c, filaHoje);
@@ -862,6 +922,9 @@
     if (bSobra) bSobra.onclick = function () { st.filaToda = true; filaHoje(); };
     c.querySelectorAll('.fila-item[data-id]').forEach(function (r) {
       r.onclick = function (e) { if (e.target.closest('.fi-confirma')) return; abrirFicha(r.dataset.id); };
+    });
+    c.querySelectorAll('[data-mandar]').forEach(function (b) {
+      b.onclick = function (e) { e.stopPropagation(); abrirFicha(b.dataset.mandar, true); };
     });
     var bc = document.getElementById('bCorrida');
     if (bc) bc.onclick = function () { comecarCorrida(itens.map(function (i) { return i.l.id; })); };
@@ -994,12 +1057,13 @@
   }
 
   // ── ficha da clínica ───────────────────────────────────────────────────
-  function abrirFicha(id) {
+  /** mandar: abre direto no painel da mensagem prometida. */
+  function abrirFicha(id, mandar) {
     st.aberto = id;
     var camada = document.getElementById('camada');
     camada.innerHTML = '<div class="fundo"></div><aside class="ficha"><header><h2>Carregando…</h2><button class="fechar" aria-label="Fechar">×</button></header></aside>';
     ligarFechar();
-    api('/crm-zelus/leads/' + id).then(function (r) { if (st.aberto === id) desenharFicha(r.lead, r.interacoes, r.mensagens); })
+    api('/crm-zelus/leads/' + id).then(function (r) { if (st.aberto === id) desenharFicha(r.lead, r.interacoes, r.mensagens, mandar); })
       .catch(function (err) { camada.querySelector('h2').textContent = err.message; });
   }
 
@@ -1054,12 +1118,18 @@
         itens.push({ em: h.created_at, tipo: 'aviso', texto: nota || rotulo(RESULTADOS, h.resultado) });
         return;
       }
-      itens.push({ em: h.created_at, tipo: 'evento', canal: rotulo(CANAIS, h.canal), titulo: tituloEvento(h),
+      itens.push({ em: h.created_at, tipo: 'evento', canal: rotulo(CANAIS, h.canal), titulo: tituloEvento(h), prometeu: h.prometeu,
         autor: (dr && !/^Drigo/.test(nota) ? 'Registro' : quem) || (h.canal === 'email' && h.email_direcao === 'recebido' ? 'Clínica' : 'Registro anterior'), texto: nota.toLowerCase() === 'mensagem enviada' ? '' : nota, etapa: mudou });
     });
     return itens.sort(function (a, b) { return new Date(a.em) - new Date(b.em); });
   }
   function tituloEvento(h) {
+    if (h.falou_com) {
+      var eu = h.usuario && st.usuario && h.usuario.nome === st.usuario.nome;
+      var quem = (h.falou_nome ? comArtigo(h.falou_nome) + (h.falou_com === 'equipe' ? ', da equipe' : ', que decide') : h.falou_com === 'equipe' ? 'a equipe' : 'quem decide');
+      var fim = h.resultado === 'conversou' ? '' : ': ' + rotulo(RESULTADOS, h.resultado).toLowerCase();
+      return (h.canal === 'ligacao' && h.usuario ? (eu ? 'Você' : h.usuario.nome.split(' ')[0]) + ' ligou e falou com ' : rotulo(CANAIS, h.canal) + ': conversa com ') + quem + fim;
+    }
     var r = rotulo(RESULTADOS, h.resultado);
     if (h.canal === 'outro') return h.resultado === 'outro' ? 'Anotação' : r;
     if (h.resultado === 'outro' || (h.canal === 'ligacao' && h.resultado === 'enviado')) return rotulo(CANAIS, h.canal);
@@ -1094,7 +1164,7 @@
       dia = rot;
       if (i.tipo === 'aviso') return sep + '<div class="cv-aviso">' + esc(i.texto) + '</div>';
       if (i.tipo === 'evento') return sep + '<div class="cv-evento"><div class="cv-ev-topo"><b>' + esc(i.titulo) + '</b><span>' + esc(i.autor) + ', ' + hora + '</span></div>' +
-        (i.texto ? '<div class="cv-txt">' + esc(i.texto) + '</div>' : '') + (i.etapa ? '<div class="cv-etapa">Foi para ' + chip(i.etapa) + '</div>' : '') + '</div>';
+        (i.texto ? '<div class="cv-txt">' + esc(i.texto) + '</div>' : '') + (i.prometeu ? '<div class="cv-prom">Prometeu mandar ' + nomeCanal(i.prometeu) + '</div>' : '') + (i.etapa ? '<div class="cv-etapa">Foi para ' + chip(i.etapa) + '</div>' : '') + '</div>';
       var marca = i.auto === 'golpe' ? ' <span class="tag-auto golpe">Golpe</span>' : i.auto === 'automatica' ? ' <span class="tag-auto">Resposta automática</span>' : '';
       return sep + '<div class="cv-msg ' + i.tipo + (i.drigo ? ' drigo' : '') + (i.auto ? ' auto' : '') + '"><div class="cv-autor">' + esc(i.autor) + ' · ' + i.canal + marca + '</div>' +
         (i.assunto ? '<details' + (i.aberto ? ' open' : '') + '><summary>' + esc(i.assunto) + '</summary><div class="cv-txt">' + esc(i.texto) + '</div></details>' : i.arquivo ? arquivoHtml(i.arquivo) + textoDaMidia(i) : '<div class="cv-txt">' + esc(i.texto) + '</div>') +
@@ -1102,17 +1172,38 @@
     }).join('');
   }
 
-  function desenharFicha(l, hist, msgs) {
+  function cartaoPessoa(papel, nome, detalhe, extra) {
+    return '<div class="qq"><div class="sub">' + papel + '</div><b>' + esc(nome) + '</b>' + (detalhe ? '<div class="sub">' + detalhe + '</div>' : '') + (extra || '') + '</div>';
+  }
+  function quemEQuem(l, hist) {
+    var ult = hist.filter(function (h) { return h.falou_com === 'equipe'; })[0];
+    var tel = l.quem_decide_telefone ? esc(telBonito(l.quem_decide_telefone)) : '';
+    return '<h3>Quem é quem</h3>' +
+      cartaoPessoa('Quem decide', l.quem_decide || 'Ainda não sabemos',
+        [tel, esc(l.quem_decide_horario || '')].filter(Boolean).join('<br>') || (l.quem_decide ? '' : 'Pergunte o nome e o melhor horário na próxima ligação.'), selo(l)) +
+      (l.contato ? cartaoPessoa('Quem atende', l.contato, ult ? 'Última conversa: ' + quando(ult.created_at) : '') : '') +
+      '<details class="f-mais"><summary>Corrigir nomes e horário</summary>' +
+      '<label for="eDecide">Quem decide</label><input type="text" id="eDecide" maxlength="120" value="' + esc(l.quem_decide || '') + '" placeholder="Ex.: Dra. Renata">' +
+      '<label for="eHorario">Melhor horário</label><input type="text" id="eHorario" maxlength="120" value="' + esc(l.quem_decide_horario || '') + '" placeholder="Ex.: de manhã, até as 10h">' +
+      '<label for="eDecTel">WhatsApp de quem decide</label><input type="text" id="eDecTel" maxlength="40" inputmode="tel" value="' + esc(l.quem_decide_telefone || '') + '">' +
+      '<label class="chk f-chk"><input type="checkbox" id="eFalou"' + (l.falou_decisor ? ' checked' : '') + '> Já falei com quem decide</label>' +
+      '<label for="eContato">Quem atende</label><input type="text" id="eContato" value="' + esc(l.contato || '') + '" placeholder="Nome e cargo">' +
+      '<button type="button" class="btn cheio claro" data-salvar>Salvar alterações</button></details>';
+  }
+
+  function desenharFicha(l, hist, msgs, mandar) {
     var camada = document.getElementById('camada');
     var zap = zapLink(zapNumero(l));
     var maps = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(l.endereco || (l.nome + ' ' + (l.bairro || '') + ' ' + (l.cidade || '')));
     var insta = l.instagram ? (l.instagram.indexOf('http') === 0 ? l.instagram : 'https://instagram.com/' + l.instagram.replace(/^@/, '')) : '';
     var site = l.site ? (l.site.indexOf('http') === 0 ? l.site : 'https://' + l.site) : '';
     var canal = 'ligacao';
+    var prom = !ENCERRADO[l.status] && l.prometido_canal, promZap = prom === 'whatsapp', promMail = prom === 'email';
+    var destinos = destinosZap(l);
     var titulo = function (t) { return '<div class="pn-topo"><h3>' + t + '</h3><button type="button" class="link" data-recolher>Recolher</button></div>'; };
 
     camada.innerHTML = '<div class="fundo"></div><aside class="ficha larga">' +
-      '<header><h2>' + esc(l.nome) + ' <span id="fChip">' + chip(l.status) + '</span></h2><div class="sub">' + esc([l.contato, l.bairro, l.cidade].filter(Boolean).join(' · ')) +
+      '<header><h2>' + esc(l.nome) + ' <span id="fChip">' + chip(l.status) + '</span></h2><div class="sub">' + esc([l.bairro, l.cidade].filter(Boolean).join(' · ')) +
       (l.nota ? ' · ★ ' + esc(l.nota) + ' (' + esc(l.avaliacoes || 0) + ')' : '') + '</div>' +
       '<div class="f-passo">' + (l.proximo_passo || l.proximo_em ? '<b>Próximo passo' + (l.proximo_em ? ', ' + proximo(l).replace('>Hoje<', '>hoje<') : '') + ':</b> ' + esc(l.proximo_passo || 'sem descrição') : '<b>Sem próximo passo marcado.</b>') + '</div>' +
       '<button class="fechar" aria-label="Fechar">×</button></header>' +
@@ -1127,24 +1218,31 @@
           '<button type="button" class="btn claro" id="bTratada">Não precisa responder</button></div>'
         : '') +
 
+      (prom
+        ? '<div class="f-espera f-prom"><span><b>Falta mandar o ' + nomeCanal(prom) + ' prometido</b> ' + diaPrometido(l) + (l.prometido_com ? ', na conversa com ' + esc(comArtigo(l.prometido_com)) : '') + '</span>' +
+          '<button type="button" class="btn cyan" id="bMandar">Mandar agora</button>' +
+          '<button type="button" class="btn claro" id="bNaoVou">Não vou mandar</button><span class="erro" id="promErro" role="alert"></span></div>'
+        : '') +
+
       '<div class="f-painel" id="pIA" hidden>' + titulo('Resposta sugerida') + '<div id="iaBox"></div></div>' +
 
-      (zap ? '<div class="f-painel" id="pZap" hidden>' + titulo('WhatsApp para ' + esc(telBonito(zapNumero(l)))) +
-        '<label for="zModelo">Mensagem pronta</label><select id="zModelo">' + opcoes(zapModelosVisiveis().map(function (m) { return [m[0], m[1]]; }), zapChave(l)) + '</select>' +
-        '<textarea id="zTexto" aria-label="Mensagem" style="min-height:120px;margin-top:8px"></textarea>' +
-        '<div class="resp-botoes"><a class="btn cyan" id="zAbrir" target="_blank" rel="noopener" href="#">Abrir no WhatsApp</a></div>' +
+      (zap ? '<div class="f-painel" id="pZap" hidden>' + titulo(promZap ? 'Mandar o WhatsApp prometido' : 'WhatsApp') +
+        '<div class="duas"><div><label for="zPara">Mandar para</label><select id="zPara">' + opcoes(destinos.map(function (d) { return [d.n, d.quem + ', ' + telBonito(d.n)]; }), destinos[0].n) + '</select></div>' +
+        '<div><label for="zModelo">Mensagem pronta</label><select id="zModelo">' + opcoes(zapModelosVisiveis().map(function (m) { return [m[0], m[1]]; }), zapChave(l)) + '</select></div></div>' +
+        '<label for="zTexto">Mensagem</label><textarea id="zTexto" style="min-height:120px"></textarea>' +
+        '<div class="resp-botoes"><a class="btn cyan" id="zAbrir" target="_blank" rel="noopener" href="#">Abrir no WhatsApp</a>' + (promZap ? '<button type="button" class="btn claro" data-depois>Mando depois</button>' : '') + '</div>' +
         '<div class="fi-confirma" id="zConf" hidden>Mandou a mensagem? <button type="button" class="btn" id="zReg">Sim, registrar</button>' +
-        '<button type="button" class="btn claro" id="zNao">Não mandei</button></div><div class="erro" id="zErro" role="alert"></div></div>' : '') +
+        '<button type="button" class="btn claro" id="zNao">Não mandei</button>' + (promZap ? '<span class="fi-depois">Depois de registrar, o próximo passo vira: ' + esc(depoisDoPrometido(l).passo) + ', ' + dataBr(depoisDoPrometido(l).em) + '.</span>' : '') + '</div><div class="erro" id="zErro" role="alert"></div></div>' : '') +
 
-      '<div class="f-painel" id="pEmail" hidden>' + titulo('E-mail') +
+      '<div class="f-painel" id="pEmail" hidden>' + titulo(promMail ? 'Mandar o e-mail prometido' : 'E-mail') +
       (st.usuario && st.usuario.email
-        ? '<div class="duas"><div><label for="mModelo">Modelo</label><select id="mModelo">' + opcoes(MODELOS.filter(function (m) { return m[0] !== 'vetfriday' || hoje() <= VET_FRIDAY_ATE; }).map(function (m) { return [m[0], m[1]]; }), l.tentativas ? 'retorno' : (hoje() <= VET_FRIDAY_ATE ? 'vetfriday' : 'primeiro')) + '</select></div>' +
+        ? '<div class="duas"><div><label for="mModelo">Modelo</label><select id="mModelo">' + opcoes(MODELOS.filter(function (m) { return m[0] !== 'vetfriday' || hoje() <= VET_FRIDAY_ATE; }).map(function (m) { return [m[0], m[1]]; }), promMail ? 'ligacao' : l.tentativas ? 'retorno' : (hoje() <= VET_FRIDAY_ATE ? 'vetfriday' : 'primeiro')) + '</select></div>' +
           '<div><label for="mPara">Para</label><input type="text" id="mPara" inputmode="email" value="' + esc(l.email || '') + '" placeholder="email@clinica.com.br"></div></div>' +
           '<label for="mAssunto">Assunto</label><input type="text" id="mAssunto">' +
           '<label for="mTexto">Mensagem</label><textarea id="mTexto" style="min-height:190px"></textarea>' +
-          '<div class="duas"><div><label for="mPasso">Próximo passo</label><input type="text" id="mPasso" value="' + esc(l.proximo_passo || sugestao('enviado').passo) + '" placeholder="Ex.: ligar para ver se leu"></div>' +
-          '<div><label for="mData">Quando</label><input type="date" id="mData" value="' + esc(l.proximo_em && l.proximo_em > hoje() ? l.proximo_em : sugestao('enviado').em) + '"></div></div>' +
-          '<div class="resp-botoes"><button type="button" class="btn cyan" id="bEnviar">Enviar e-mail</button></div><div class="erro" id="mErro" role="alert"></div>' +
+          '<div class="duas"><div><label for="mPasso">Próximo passo</label><input type="text" id="mPasso" value="' + esc(promMail ? depoisDoPrometido(l).passo : l.proximo_passo || sugestao('enviado').passo) + '" placeholder="Ex.: ligar para ver se leu"></div>' +
+          '<div><label for="mData">Quando</label><input type="date" id="mData" value="' + esc(promMail ? depoisDoPrometido(l).em : l.proximo_em && l.proximo_em > hoje() ? l.proximo_em : sugestao('enviado').em) + '"></div></div>' +
+          '<div class="resp-botoes"><button type="button" class="btn cyan" id="bEnviar">Enviar e-mail</button>' + (promMail ? '<button type="button" class="btn claro" data-depois>Mando depois</button>' : '') + '</div><div class="erro" id="mErro" role="alert"></div>' +
           '<p class="sub">Sai como ' + esc(st.usuario.email_nome) + ' &lt;' + esc(st.usuario.email) + '&gt;.</p>'
         : '<p class="sub">Seu usuário ainda não tem e-mail de envio. Peça para o Rodrigo cadastrar.</p>') + '</div>' +
 
@@ -1156,10 +1254,18 @@
       '<div class="duas"><div><label for="iPlano">Plano</label><select id="iPlano">' + opcoes(FAIXAS.map(function (x) { return [x[0], x[1]]; }), l.faixa, 'Escolha') + '</select></div>' +
       '<div><label for="iCiclo">Pagamento</label><select id="iCiclo">' + opcoes([['mensal', 'Mensal'], ['anual', 'Anual']], l.ciclo, 'Escolha') + '</select></div></div>' +
       '<label for="iValor">Valor da venda (R$)</label><input type="number" step="0.01" min="0" id="iValor" value="' + (l.valor != null ? esc(l.valor) : '') + '"></div>' +
+      '<div id="iPessoas" hidden>' +
+      '<div class="duas"><div><div class="perg" id="pgQuem">Com quem você falou?</div><div class="canais" id="iQuem" role="group" aria-labelledby="pgQuem"><button type="button" data-q="decide" aria-pressed="false">Quem decide</button><button type="button" data-q="equipe" aria-pressed="false">Recepção ou equipe</button></div></div>' +
+      '<div><label for="iNome">Nome de quem atendeu</label><input type="text" id="iNome" maxlength="120" autocomplete="off"></div></div>' +
+      '<div class="decide" id="iDecide" hidden><div><b>Quem decide na clínica?</b> Pergunte antes de desligar.</div>' +
+      '<div class="tres"><div><label for="dNome">Nome</label><input type="text" id="dNome" maxlength="120" autocomplete="off" value="' + esc(l.quem_decide || '') + '" placeholder="Ex.: Dra. Renata"></div>' +
+      '<div><label for="dHora">Melhor horário</label><input type="text" id="dHora" maxlength="120" autocomplete="off" value="' + esc(l.quem_decide_horario || '') + '" placeholder="Ex.: de manhã"></div>' +
+      '<div><label for="dTel">WhatsApp (se passarem)</label><input type="text" id="dTel" maxlength="40" inputmode="tel" autocomplete="off" value="' + esc(l.quem_decide_telefone || '') + '"></div></div></div>' +
+      '<div class="perg" id="pgProm">Prometeu mandar alguma coisa?</div><div class="canais" id="iProm" role="group" aria-labelledby="pgProm"><button type="button" data-p="" class="on" aria-pressed="true">Não</button><button type="button" data-p="whatsapp" aria-pressed="false">Sim, por WhatsApp</button><button type="button" data-p="email" aria-pressed="false">Sim, por e-mail</button></div></div>' +
       '<label for="iNota">O que aconteceu</label><textarea id="iNota" placeholder="Com quem falou, o que disseram, objeções"></textarea>' +
       '<div class="duas"><div><label for="iPasso">Próximo passo <span class="obrig">*</span></label><input type="text" id="iPasso" placeholder="Ex.: ligar de novo, mandar proposta" value=""></div>' +
       '<div><label for="iData">Quando <span class="obrig">*</span></label><input type="date" id="iData" value=""></div></div>' +
-      '<div class="resp-botoes"><button type="button" class="btn" id="bReg">Salvar contato</button></div><div class="erro" id="iErro" role="alert"></div></div>' +
+      '<div class="resp-botoes"><button type="button" class="btn" id="bReg">Salvar contato</button><span class="sub" id="iAviso" hidden>Se não mandar agora, fica no topo da aba Hoje.</span></div><div class="erro" id="iErro" role="alert"></div></div>' +
 
       '<div class="f-acoes">' +
       (l.telefone ? '<a class="btn claro" data-painel="pReg" id="bLigar" href="tel:' + esc(digitos(l.telefone)) + '">Ligar <span class="f-num">' + esc(l.telefone) + '</span></a>' : '') +
@@ -1167,10 +1273,9 @@
       '<button type="button" class="btn claro" data-painel="pEmail">E-mail</button>' +
       '<button type="button" class="btn claro" data-painel="pReg">Anotar contato</button></div></div>' +
 
-      '<div class="f-dados"><h3>Situação</h3>' +
+      '<div class="f-dados">' + quemEQuem(l, hist) + '<h3 class="f-sobre">Situação</h3>' +
       '<div class="f-etapa"><span>Etapa: <b>' + esc(rotulo(STATUS, l.status)) + '</b></span><button type="button" class="btn claro" id="bEtapa">Mudar etapa</button></div>' +
-      '<label for="eContato">Falou com</label><input type="text" id="eContato" value="' + esc(l.contato || '') + '" placeholder="Nome e cargo">' +
-      '<label for="eTel">Telefone</label><input type="text" id="eTel" value="' + esc(l.telefone || '') + '">' +
+      '<label for="eTel">Telefone da clínica</label><input type="text" id="eTel" value="' + esc(l.telefone || '') + '">' +
       '<label class="chk f-chk"><input type="checkbox" id="eCel"' + (l.celular ? ' checked' : '') + '> É celular (tem WhatsApp)</label>' +
       '<label for="eEmail">E-mail</label><input type="text" id="eEmail" value="' + esc(l.email || '') + '">' +
       '<label for="eObs">Observação</label><textarea id="eObs" style="min-height:96px">' + esc(l.observacao || '') + '</textarea>' +
@@ -1200,7 +1305,9 @@
       m.addEventListener(m.tagName === 'IMG' ? 'load' : 'loadedmetadata', function () { if (noFim) irAoFim(); });
     });
     var abrirPainel = function (id) {
+      if (id === 'pReg') mostrarPessoas();
       camada.querySelectorAll('.f-painel').forEach(function (p) { p.hidden = p.id !== id; });
+      camada.querySelector('.f-conversa').classList.toggle('com-painel', !!id);
       camada.querySelectorAll('[data-painel]').forEach(function (b) { b.classList.toggle('on', b.dataset.painel === id && b.id !== 'bLigar'); });
       irAoFim();
     };
@@ -1224,8 +1331,9 @@
     if (bPular) bPular.onclick = function () { proximoDaCorrida(l.id); };
     var bSairFila = document.getElementById('bSairFila');
     if (bSairFila) bSairFila.onclick = function () { sairCorrida(); desenharFicha(l, hist, msgs); };
-    var depoisDeRegistrar = function (r) {
+    var depoisDeRegistrar = function (r, mandarAgora) {
       atualizarLocal(r.lead); refrescarFundo();
+      if (mandarAgora) { desenharFicha(r.lead, r.interacoes, r.mensagens, true); return; }
       if (!proximoDaCorrida(l.id)) desenharFicha(r.lead, r.interacoes, r.mensagens);
     };
 
@@ -1234,7 +1342,8 @@
     if (zModelo) {
       var zTexto = document.getElementById('zTexto'), zAbrir = document.getElementById('zAbrir'), zConf = document.getElementById('zConf');
       var zPasso = '';
-      var zLink = function () { zAbrir.href = zapComTexto(zapNumero(l), zTexto.value); };
+      var zLink = function () { zAbrir.href = zapComTexto(document.getElementById('zPara').value, zTexto.value); };
+      document.getElementById('zPara').onchange = function () { zLink(); };
       var zAplicar = function () { var m = zapModelo(zModelo.value, l); zTexto.value = m.texto; zPasso = m.passo; zLink(); };
       zAplicar();
       zModelo.onchange = zAplicar;
@@ -1313,13 +1422,49 @@
       };
     });
 
+    // Quem é quem e promessa: só quando houve conversa.
+    var falouCom = '', prometeu = '';
+    var CONVERSOU = { conversou: 1, interessado: 1, pediu_retorno: 1, demo_marcada: 1, proposta_enviada: 1 };
+    var houveConversa = function () { return !!CONVERSOU[document.getElementById('iRes').value]; };
+    var val = function (id) { return document.getElementById(id).value.trim(); };
+    var mostrarPessoas = function () {
+      var sim = houveConversa(), vai = sim && prometeu;
+      document.getElementById('iPessoas').hidden = !sim;
+      document.getElementById('iDecide').hidden = falouCom !== 'equipe';
+      document.getElementById('bReg').textContent = vai ? 'Salvar e mandar agora' : 'Salvar contato';
+      document.getElementById('iAviso').hidden = !vai;
+    };
+    var escolher = function (caixa, atributo, aoEscolher) {
+      var bts = camada.querySelectorAll('#' + caixa + ' button');
+      bts.forEach(function (b) {
+        b.onclick = function () {
+          bts.forEach(function (x) { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); });
+          aoEscolher(b.dataset[atributo]); sugerirPasso();
+        };
+      });
+    };
+    escolher('iQuem', 'q', function (v) {
+      falouCom = v;
+      var n = document.getElementById('iNome');
+      if (v === 'decide' && !n.value) n.value = l.quem_decide || '';
+      else if (v === 'equipe' && n.value === l.quem_decide) n.value = '';
+    });
+    escolher('iProm', 'p', function (v) { prometeu = v; });
+    ['dNome', 'dHora'].forEach(function (id) { document.getElementById(id).oninput = function () { sugerirPasso(); }; });
+
     // Próximo passo: preenchido pela sugestão do resultado (pode editar); recusa e fechamento não pedem.
     var iRes = document.getElementById('iRes'), iPasso = document.getElementById('iPasso'), iData = document.getElementById('iData');
     var passoMexido = false;
     iPasso.oninput = iData.oninput = function () { passoMexido = true; };
     var sugerirPasso = function () {
+      mostrarPessoas();
       if (passoMexido) return;
       var sg = sugestao(iRes.value);
+      if (iRes.value === 'conversou' || iRes.value === 'interessado') {
+        if (prometeu) sg = { passo: 'Mandar o ' + nomeCanal(prometeu) + ' prometido', em: hoje() };
+        else if (falouCom === 'equipe') sg = { passo: passoFalarDecisor(val('dNome'), val('dHora')), em: maisDiasUteis(hoje(), 1) };
+        else if (falouCom === 'decide') sg = { passo: 'Marcar a demonstração', em: maisDiasUteis(hoje(), 1) };
+      }
       iPasso.value = sg ? sg.passo : '';
       iData.value = sg ? sg.em : '';
     };
@@ -1342,6 +1487,21 @@
       if (dadosMexidos) { document.getElementById('eErro').textContent = 'Salve as alterações antes de mudar a etapa.'; return; }
       moverCartao(l.id, '', true);
     };
+    camada.querySelectorAll('[data-salvar]').forEach(function (b) { b.onclick = function () { document.getElementById('bSalvar').click(); }; });
+    var abrirPrometido = function () { abrirPainel(promZap && document.getElementById('pZap') ? 'pZap' : 'pEmail'); };
+    if (prom) {
+      document.getElementById('bMandar').onclick = abrirPrometido;
+      camada.querySelectorAll('[data-depois]').forEach(function (b) { b.onclick = function () { if (!proximoDaCorrida(l.id)) abrirPainel(''); }; });
+      document.getElementById('bNaoVou').onclick = function (e) {
+        if (!confirm('Tirar esta promessa da lista sem mandar a mensagem?')) return;
+        var b = e.target, body = { prometido_canal: null };
+        if (passoEhMandar(l)) { var dp = depoisDoPrometido(l); body.proximo_passo = dp.passo; body.proximo_em = dp.em; }
+        b.disabled = true;
+        api('/crm-zelus/leads/' + l.id, { method: 'PATCH', body: body })
+          .then(function (lead) { atualizarLocal(lead); refrescarFundo(); if (!proximoDaCorrida(l.id)) desenharFicha(lead, hist, msgs); })
+          .catch(function (err) { b.disabled = false; document.getElementById('promErro').textContent = err.message; });
+      };
+    }
     var bTratada = document.getElementById('bTratada');
     if (bTratada) bTratada.onclick = function () {
       marcarTratada(l.id, bTratada).then(function () { l.resposta_pendente_em = null; if (!proximoDaCorrida(l.id)) desenharFicha(l, hist, msgs); });
@@ -1391,6 +1551,16 @@
       };
       var s = document.getElementById('iStatus').value;
       if (s) body.status = s;
+      if (houveConversa()) {
+        if (!falouCom && (canal === 'ligacao' || canal === 'visita')) {
+          b.disabled = false;
+          document.getElementById('iErro').textContent = 'Marque com quem você falou: quem decide ou a recepção.';
+          return;
+        }
+        if (falouCom) { body.falou_com = falouCom; body.falou_nome = val('iNome'); }
+        if (falouCom === 'equipe') { body.quem_decide = val('dNome'); body.quem_decide_horario = val('dHora'); body.quem_decide_telefone = val('dTel'); }
+        if (prometeu) body.prometeu = prometeu;
+      }
       var encerra = ENCERRA[body.resultado] || s === 'sem_interesse' || s === 'descartado' || s === 'fechou';
       if (!encerra && (!body.proximo_passo || !body.proximo_em)) {
         b.disabled = false;
@@ -1413,7 +1583,7 @@
         ? api('/crm-zelus/leads/' + l.id, { method: 'PATCH', body: { faixa: iPlano.value, ciclo: iCiclo.value, valor: Number(iValor.value) } })
         : Promise.resolve();
       venda.then(function () { return api('/crm-zelus/leads/' + l.id + '/interacoes', { method: 'POST', body: body }); })
-        .then(function (r) { contarNaSemana(body.canal, body.resultado); depoisDeRegistrar(r); })
+        .then(function (r) { contarNaSemana(body.canal, body.resultado); depoisDeRegistrar(r, !!r.lead.prometido_canal && !!body.prometeu); })
         .catch(function (err) { b.disabled = false; document.getElementById('iErro').textContent = err.message; });
     };
 
@@ -1421,7 +1591,11 @@
       var b = e.target; b.disabled = true;
       var v = valor.value;
       var body = {
-        contato: document.getElementById('eContato').value.trim() || null,
+        contato: val('eContato') || null,
+        quem_decide: val('eDecide') || null,
+        quem_decide_horario: val('eHorario') || null,
+        quem_decide_telefone: val('eDecTel') || null,
+        falou_decisor: document.getElementById('eFalou').checked,
         // faixa antiga (por número de pets) não está mais na lista: mantém a que estava
         faixa: faixa.value || (l.faixa && valorFaixa(l.faixa, 'mensal') == null ? l.faixa : null),
         ciclo: ciclo.value || null,
@@ -1434,6 +1608,7 @@
       api('/crm-zelus/leads/' + l.id, { method: 'PATCH', body: body })
         .then(function (lead) {
           atualizarLocal(lead); refrescarFundo();
+          if (['contato', 'quem_decide', 'quem_decide_horario', 'quem_decide_telefone', 'falou_decisor'].some(function (k) { return (lead[k] || '') !== (l[k] || ''); })) { desenharFicha(lead, hist, msgs); return; }
           document.getElementById('fChip').innerHTML = chip(lead.status);
           dadosMexidos = false; document.getElementById('eErro').textContent = '';
           b.disabled = false; b.textContent = 'Salvo ✓';
@@ -1441,6 +1616,7 @@
         })
         .catch(function (err) { b.disabled = false; document.getElementById('eErro').textContent = err.message; });
     };
+    if (mandar && prom) abrirPrometido();
   }
 
   /** Atualiza a lista atrás da ficha sem fechar a ficha. */
