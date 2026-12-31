@@ -189,7 +189,9 @@
   /** "Dra. Renata" para quem decide (mantém o título); senão, o primeiro nome de quem atende. */
   function tratamento(l) {
     var m = String(l.quem_decide || '').trim().match(/^((?:dra?|sra?|srta|profa?)\.?\s+)?([^\s,(·-]+)/i);
-    return m ? (m[1] || '') + m[2] : primeiroNome(l);
+    if (m) return (m[1] || '') + m[2];
+    // A mensagem prometida já cita com quem foi a conversa: não cumprimenta a mesma pessoa.
+    return l.prometido_canal ? '' : primeiroNome(l);
   }
   function selo(l) {
     return ['conversou', 'interessado', 'demo_marcada', 'proposta_enviada'].indexOf(l.status) < 0 ? '' :
